@@ -78,7 +78,7 @@ There are no unit tests.
 - **Row id namespacing**: merged rows get prefixed ids (`site:row-1`, `loc125:row-1`) so they don't collide. `_namespace_layout` is idempotent, so a prefix is never added twice.
 - **Site-level file holds bridges only**: saves from the site view write `rows: []`, `rackPositions: {}` and only the cross-location bridges (see `setBridgesAndSave` in App.jsx). Rows and same-location bridges stay in each location's own file. `SiteLayout` hides site-level rows that have no racks; these are leftovers from before the site view existed (Sep 18).
 
-## Current progress (as of 2026-11-24, branch `development`)
+## Current progress (as of 2026-11-30, branch `development`)
 
 Recent work, in order:
 1. Re-fetch racks and devices when the scope changes (`aab0379`).
@@ -134,15 +134,27 @@ Recent work, in order:
    - `FloorPlan.jsx` and `SiteLayout.jsx` draw racks at true width (`SCALE = 2` px/in, no minimum width), and the canvas widens to fit long rows.
    - A dragged rack snaps flush to a neighbour when an edge is within 8 in, otherwise to a 6 in grid, so gaps for pillars are still possible. "Add to row" places a rack flush at the row's end.
    - `_rack_width_in` uses NetBox's rack outer width (mm or in), falling back to `rack_spacing_default` (24 in). Before, it used the 19 in rail width plus 0.3 in.
-   - Live data: Suite 14 and Suite 15 racks were re-spaced flush in the same order (S14 at 30 in, S15 at 24 in). Backups of the old files are in the session scratchpad. Site 105 same-row cables: 6 to 31 ft raw (was 17 to 94); S14 to S15: 61 to 76 ft (was 71 to 85); total stock from 80,244 to 39,144 ft equivalent. No 50 m cables left. Site 114 (one row: C2.02.28, C4.02.29, C4.02.30, at 24, 24 and 29.5 in) was re-spaced the same way, in both `site_114.json` and `site_114_loc_132.json`: its 55 rack-to-rack cables went from 18 to 36 ft raw to 7 to 14 ft. `check.js`'s Suite 15 range is now 60 to 95 ft (was 75 to 95).
+   - Live data: racks in each row were re-spaced flush, in the same order, at their real widths (see "Data changes made outside git" below).
+   - Site 105: same-row cables 6 to 31 ft raw (was 17 to 94); S14 to S15 61 to 76 ft (was 71 to 85); S14 row to row unchanged. Total stock went from 80,244 to 39,144 ft equivalent. No 50 m cables left; cable 16843 went from 50 m to 15 m.
+   - Site 114: its 55 rack-to-rack cables went from 18 to 36 ft raw to 7 to 14 ft; total stock from about 3,196 to 1,660 ft.
+   - `check.js`: the Suite 15 range is now 60 to 95 ft with slack (was 75 to 95). A cable that skips the bridge comes out at about 30 to 34 ft, so the check still catches that.
+   - Commits `d6f83fe` (code and bundle) and `45b1414` (check and docs). `parity.js`: 1,080 of 1,080 site 105 cables match.
 
-**Status:** `v=26` (stock sizes) is deployed. Item 18 (menu link and buttons) is deployed too. Item 19 (`v=27`, true-width racks) is deployed and `check.js` passes 27/27. Nothing is merged to `main` yet.
+**Status:** everything through item 19 (bundle `v=27`, CSS `v=3`) is deployed. `~/nbcc`, GitHub and the dev NetBox are all on `45b1414`, and `check.js` passes 27/27. Nothing is merged to `main` yet.
 
 **Before merging to `main`:** nothing blocking is open; see Known issues for smaller items.
 
-Data change made outside git: the live `site_105.json` was cleaned (4 empty leftover rows and 2 broken bridges removed).
+Data changes made outside git (live layout files):
+- `site_105.json` was cleaned (4 empty leftover rows and 2 broken bridges removed).
+- 2026-11-30: racks re-spaced flush at real width in `site_105_loc_126.json` (S14, 30 in), `site_105_loc_125.json` (S15, 24 in), `site_114.json` and `site_114_loc_132.json` (24, 24, 29.5 in). Bridges were left as they were (they sit at x = 12 and 18, the start of the rows). The old files were backed up to the session scratchpad, which isn't permanent.
 
 ## Known issues / next steps
+
+- **Pillars aren't in the floor plans yet.** Every rack in sites 105 and 114 is flush against the next. Where a pillar sits between cabinets, drag them apart in the floor plan, or those cables come out a little short.
+- **Site 114's C2.02.28 may be in a different cage.** It shares a row with C4.02.29 and C4.02.30. If it isn't really next to them, its 55 cables are now too short. Move it, or give it its own row and a bridge.
+- **Racks with no outer width in NetBox count as 24 in.** 104 racks have no outer width. Fill it in where cabinets are wider, so spacing is right.
+- **Racks with no floor plan position sit at x = 0.** In `_build_rack_index` their `center_offset` stays 0, so two such racks in the same row get no horizontal run between them.
+- **`check.js` can fail once right after a NetBox restart** ("location TomSelect not found"). Run it again; it passed on the second run.
 
 - **Saves now need NetBox permissions.** Users who aren't superusers need "change rack" (floor plans) and "change cable" (lengths), or their saves are refused.
 - **The BOM cache doesn't notice NetBox changes.** Edits to racks, devices or cables don't clear it. Use Recalculate.
