@@ -134,9 +134,9 @@ Recent work, in order:
    - `FloorPlan.jsx` and `SiteLayout.jsx` draw racks at true width (`SCALE = 2` px/in, no minimum width), and the canvas widens to fit long rows.
    - A dragged rack snaps flush to a neighbour when an edge is within 8 in, otherwise to a 6 in grid, so gaps for pillars are still possible. "Add to row" places a rack flush at the row's end.
    - `_rack_width_in` uses NetBox's rack outer width (mm or in), falling back to `rack_spacing_default` (24 in). Before, it used the 19 in rail width plus 0.3 in.
-   - Live data: Suite 14 and Suite 15 racks were re-spaced flush in the same order (S14 at 30 in, S15 at 24 in). Backups of the old files are in the session scratchpad. Site 105 same-row cables: 6 to 31 ft raw (was 17 to 94); S14 to S15: 61 to 76 ft (was 71 to 85); total stock from 80,244 to 39,144 ft equivalent. No 50 m cables left. Site 114 has the same 156 in spacing and was not changed.
+   - Live data: Suite 14 and Suite 15 racks were re-spaced flush in the same order (S14 at 30 in, S15 at 24 in). Backups of the old files are in the session scratchpad. Site 105 same-row cables: 6 to 31 ft raw (was 17 to 94); S14 to S15: 61 to 76 ft (was 71 to 85); total stock from 80,244 to 39,144 ft equivalent. No 50 m cables left. Site 114 (one row: C2.02.28, C4.02.29, C4.02.30, at 24, 24 and 29.5 in) was re-spaced the same way, in both `site_114.json` and `site_114_loc_132.json`: its 55 rack-to-rack cables went from 18 to 36 ft raw to 7 to 14 ft. `check.js`'s Suite 15 range is now 60 to 95 ft (was 75 to 95).
 
-**Status:** `v=26` (stock sizes) is deployed. Item 18 (menu link and buttons) is deployed too. Item 19's live data change is made; its code (`v=27`) is not committed or deployed yet. Nothing is merged to `main` yet.
+**Status:** `v=26` (stock sizes) is deployed. Item 18 (menu link and buttons) is deployed too. Item 19 (`v=27`, true-width racks) is deployed and `check.js` passes 27/27. Nothing is merged to `main` yet.
 
 **Before merging to `main`:** nothing blocking is open; see Known issues for smaller items.
 

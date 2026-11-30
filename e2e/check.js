@@ -123,7 +123,8 @@ const check = (name, ok, detail = "") => {
   });
   check("Suite 15 BOM lists 144 cables", bom.rows === 144, `${bom.rows} rows; ${bom.summary}`);
   check("Suite 15 BOM has no missing-bridge flags", bom.rows > 0 && bom.noBridge === 0 && !bom.warning, `${bom.noBridge} badges, warning=${bom.warning}`);
-  check("Suite 15 BOM lengths use the bridge (calc 75-95 ft)", bom.rows > 0 && bom.minCalc >= 75 && bom.maxCalc <= 95, `${bom.minCalc}-${bom.maxCalc} ft`);
+  // Racks flush at real width (v=27): S14 to S15 is ~67-84 ft with slack. A cable that skips the bridge comes out ~30-34 ft.
+  check("Suite 15 BOM lengths use the bridge (calc 60-95 ft)", bom.rows > 0 && bom.minCalc >= 60 && bom.maxCalc <= 95, `${bom.minCalc}-${bom.maxCalc} ft`);
   check("Suite 15 BOM stock is in metres for fiber/DAC/AOC, feet for copper", bom.rows > 0 && bom.wrongUnit === 0, `${bom.wrongUnit} wrong; units ${bom.units}`);
   await shot("4-suite15-bom", false);
 
