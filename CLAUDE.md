@@ -148,7 +148,7 @@ Recent work, in order:
    - Dry run against every site: sites with floor plans (105, 114) are unchanged; the 22 others got longer, e.g. Medford and Watertown 32,850 -> 41,300 ft of stock each, Starrett-Lehigh 14,815 -> 23,784 ft. Total for sites with no floor plan: 112,729 -> 151,548 ft. Browser and server routing match on every site (checked offline; putting the old `x: 0` back gives 4,981 mismatches).
    - `check.js` gains a parity check for site 111 (no floor plan).
 
-**Status:** everything through item 19 (bundle `v=27`, CSS `v=3`) is deployed. Item 20 (`v=28`) is built but not committed or deployed. Nothing is merged to `main` yet.
+**Status:** everything through item 20 (bundle `v=28`, CSS `v=3`) is deployed (`18fb235`), and `check.js` passes 28/28. The live Medford BOM matches the dry run (41,307 ft). Nothing is merged to `main` yet.
 
 **Before merging to `main`:** nothing blocking is open; see Known issues for smaller items.
 
