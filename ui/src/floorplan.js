@@ -134,7 +134,8 @@ export function routeCable(src, dst, layout, bridges, racks, opts) {
   rows.forEach((r, i) => { rowIdx[r.id] = i; });
 
   // Where a rack sits: its floor plan position, else the server's guess
-  // from the rack name (center offset 0), like _build_rack_index.
+  // from the rack name and its estimated x (center_offset), like
+  // _build_rack_index / _estimate_offsets.
   const rackById = {};
   (racks || []).forEach(r => { rackById[r.id] = r; });
   const rackInfo = ep => {
@@ -142,7 +143,8 @@ export function routeCable(src, dst, layout, bridges, racks, opts) {
     if (pos && rowIdx[pos.rowId] !== undefined)
       return { row: pos.rowId, rowIndex: rowIdx[pos.rowId], x: Number(pos.x) || 0 };
     const r = rackById[ep.rackId];
-    return { row: (r ? r.row : ep.row) ?? null, rowIndex: (r ? r.row_index : ep.rowIndex) ?? 0, x: 0 };
+    return { row: (r ? r.row : ep.row) ?? null, rowIndex: (r ? r.row_index : ep.rowIndex) ?? 0,
+             x: Number(r ? r.center_offset : ep.rackCenterOffset) || 0 };
   };
   const a = rackInfo(src), b = rackInfo(dst);
   const crossAisle = a.row !== b.row;

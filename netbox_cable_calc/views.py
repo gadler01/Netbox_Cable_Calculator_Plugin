@@ -140,16 +140,52 @@ def _rack_width_in(rack, cfg):
     return default
 
 def _parse_rack_name(name):
-    name = name.strip()
-    # Format: 001.002, 001-002, 1.2 — numeric row.position
-    m = re.match(r"^(\d+)[.\-](\d+)$", name)
-    if m:
-        return str(int(m.group(1))), int(m.group(2))
-    # Format: A01, A-01, ROW-01 — letter prefix + number
-    m = re.match(r"^([A-Za-z]+)[^A-Za-z0-9]*(\d+)$", name)
-    if m:
-        return m.group(1).upper(), int(m.group(2))
-    return None, None
+    """
+    Guess (row, position) from a rack name: the last number is the position
+    and everything before it is the row. "001.002" -> ("1", 2),
+    "A-10" -> ("A", 10), "R01.03" -> ("R01", 3), "014.001.007" ->
+    ("014.001", 7), "C4.02.30" -> ("C4.02", 30). A name that doesn't end in a
+    number gives (None, None).
+    """
+    m = re.match(r"^(.*?)(\d+)$", name.strip())
+    if not m:
+        return None, None
+    row = m.group(1).rstrip(" .,-_/").strip().upper()
+    if row.isdigit():
+        row = str(int(row))
+    return row, int(m.group(2))
+
+
+def _estimate_offsets(entries):
+    """
+    Give racks with no floor plan position an estimated x (center_offset,
+    inches) instead of 0. Within each location and guessed row, racks sit
+    side by side at their real width in position order. A row of two or more
+    racks is counted from position 1, so the same number lines up across
+    rows (A-10 faces B-10); a lone rack's number says little ("CAB 007 S42"),
+    so it starts at the beginning of the row.
+    A missing number leaves a gap one rack wide (those cabinets usually
+    exist but aren't in NetBox). Racks whose name has no number are lined up by name
+    within their location. Browser routing (routeCable) reads this value.
+    """
+    groups = {}
+    for e in entries:
+        groups.setdefault((e["location_id"], e["row"]), []).append(e)
+    for (_, row), racks in groups.items():
+        numbered = row is not None
+        racks.sort(key=lambda e: ((e["pos"] or 0) if numbered else 0, e["name"]))
+        widths = sorted(e["width_in"] for e in racks)
+        gap_w = widths[len(widths) // 2]
+        edge = 0.0
+        prev = (0 if len(racks) > 1 else racks[0]["pos"] or 0) if numbered else None
+        for e in racks:
+            if numbered and e["pos"] > prev + 1:
+                edge += (e["pos"] - prev - 1) * gap_w
+            e["center_offset"] = round(edge + e["width_in"] / 2, 2)
+            e["position_estimated"] = True
+            edge += e["width_in"]
+            if numbered:
+                prev = max(prev, e["pos"])
 
 def _load_layout_file(site_id, location_id=None):
     """Load one saved floorplan file. Returns (layout_dict_or_None, bridges_list)."""
@@ -359,6 +395,8 @@ def _build_rack_index(cfg, site_id=None, location_id=None, user=None):
                 row_index = row_index_by_id[row_id]
                 center_offset = float(pos)
 
+        # A rack is placed by the floor plan only when its row still exists.
+        from_plan = row is not None
         # Fallback to parsing rack name
         if row is None:
             parsed_row, parsed_pos = _parse_rack_name(rack.name)
@@ -369,15 +407,16 @@ def _build_rack_index(cfg, site_id=None, location_id=None, user=None):
             "id": rack.pk, "name": rack.name,
             "u_height": rack.u_height, "width_in": width_in,
             "row": row, "pos": pos,
-            "resolved": rack_pos is not None,
+            "resolved": from_plan,
             "site_id": rack.site_id,
             "site_name": rack.site.name if rack.site else "",
             "location_id": rack.location_id,
             "location_name": rack.location.name if rack.location else "",
             "center_offset": center_offset, "row_index": row_index,
+            "position_estimated": False,
         }
         rack_list.append(entry)
-        if rack_pos is None:
+        if not from_plan:
             unresolved.append(entry)
 
     # Racks outside the saved floorplan still need distinct row_index values
@@ -388,6 +427,7 @@ def _build_rack_index(cfg, site_id=None, location_id=None, user=None):
     for e in unresolved:
         if e["row"] in label_index:
             e["row_index"] = label_index[e["row"]]
+    _estimate_offsets(unresolved)
 
     return {r["id"]: r for r in rack_list}, bridges
 

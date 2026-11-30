@@ -182,6 +182,11 @@ const check = (name, ok, detail = "") => {
   const parity = await compareRouting(page, 105);
   check("Calculator routing matches the server BOM (site 105)", parity.compared >= 1000 && parity.mismatches.length === 0,
         `${parity.compared} compared, ${parity.mismatches.length} differ${parity.mismatches.length ? ": " + parity.mismatches.slice(0, 2).join(" | ") : ""}`);
+  // Site 111 has no floor plan: rack positions are estimated from rack names
+  // (_estimate_offsets), and the browser must use the same estimate.
+  const parity111 = await compareRouting(page, 111);
+  check("Calculator routing matches the server BOM (site 111, no floor plan)", parity111.compared >= 800 && parity111.mismatches.length === 0,
+        `${parity111.compared} compared, ${parity111.mismatches.length} differ${parity111.mismatches.length ? ": " + parity111.mismatches.slice(0, 2).join(" | ") : ""}`);
 
   // 8. No errors along the way
   check("no page errors", pageErrors.length === 0, pageErrors.slice(0, 3).join(" | "));

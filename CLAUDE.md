@@ -65,7 +65,7 @@ cd e2e && npm install && node check.js <session-file>
 
 - It logs in as `cablecalc-e2e`, a NetBox user with no password. It needs view-only permission on sites, locations, racks, devices and cables (and nothing else), so it can see site 105 but every save is refused. The session file holds that user's `sessionid`; keep it outside the repo. To make a new one:
   `cd /opt/netbox/netbox && sudo -u netbox /opt/netbox/venv/bin/python manage.py shell -c "from django.contrib.auth import get_user_model; from django.test import Client; c=Client(); c.force_login(get_user_model().objects.get(username='cablecalc-e2e')); print(c.cookies['sessionid'].value)" 2>/dev/null | tail -1 > <session-file>`
-- The only thing it changes is the BOM cache (it clicks "Calculate all cables", and the parity check recalculates the site 105 BOM). Save checks post to a site with no racks and an empty length list, so they can't write even if the user gets permissions later.
+- The only thing it changes is the BOM cache (it clicks "Calculate all cables", and the parity check recalculates the site 105 and site 111 BOMs). Save checks post to a site with no racks and an empty length list, so they can't write even if the user gets permissions later.
 - Both dropdowns are TomSelect boxes; pick by label, not by position.
 - The expected `?v=N` is read from the template, so bumps don't need a script change.
 
@@ -140,7 +140,15 @@ Recent work, in order:
    - `check.js`: the Suite 15 range is now 60 to 95 ft with slack (was 75 to 95). A cable that skips the bridge comes out at about 30 to 34 ft, so the check still catches that.
    - Commits `d6f83fe` (code and bundle) and `45b1414` (check and docs). `parity.js`: 1,080 of 1,080 site 105 cables match.
 
-**Status:** everything through item 19 (bundle `v=27`, CSS `v=3`) is deployed. `~/nbcc`, GitHub and the dev NetBox are all on `45b1414`, and `check.js` passes 27/27. Nothing is merged to `main` yet.
+20. Estimated positions for racks with no floor plan (2026-11-30, bundle `v=28`): 22 sites (201 racks, about 5,600 rack-to-rack cables) have no floor plan. Every such rack sat at x = 0, so cables within a row had no horizontal run, and names like `R01.03`, `DTW-R05` or `S4.001.002` got no row at all.
+   - `_parse_rack_name`: the last number in the name is the position and everything before it is the row (`014.001.007` -> row `014.001`, position 7; `A-10` -> `A`, 10; `001.002` -> `1`, 2, as before).
+   - `_estimate_offsets` sets `center_offset` for these racks: per location and row, racks sit side by side at their real width in position order. A row of two or more racks counts from position 1, so the same number lines up across rows (A-10 faces B-10); missing numbers leave one rack-width gap. A lone rack starts at the start of its row, since its number may mean little (`CAB 007 S42`). Racks with no number in the name are lined up by name per location. Rack data has a new `position_estimated` flag.
+   - A rack whose floor plan entry points at a deleted row is now treated as unplaced (`resolved: false`) instead of sitting at x = 0.
+   - `routeCable` uses the rack's `center_offset` for unplaced racks instead of 0.
+   - Dry run against every site: sites with floor plans (105, 114) are unchanged; the 22 others got longer, e.g. Medford and Watertown 32,850 -> 41,300 ft of stock each, Starrett-Lehigh 14,815 -> 23,784 ft. Total for sites with no floor plan: 112,729 -> 151,548 ft. Browser and server routing match on every site (checked offline; putting the old `x: 0` back gives 4,981 mismatches).
+   - `check.js` gains a parity check for site 111 (no floor plan).
+
+**Status:** everything through item 19 (bundle `v=27`, CSS `v=3`) is deployed. Item 20 (`v=28`) is built but not committed or deployed. Nothing is merged to `main` yet.
 
 **Before merging to `main`:** nothing blocking is open; see Known issues for smaller items.
 
@@ -153,7 +161,8 @@ Data changes made outside git (live layout files):
 - **Pillars aren't in the floor plans yet.** Every rack in sites 105 and 114 is flush against the next. Where a pillar sits between cabinets, drag them apart in the floor plan, or those cables come out a little short.
 - **Site 114's C2.02.28 may be in a different cage.** It shares a row with C4.02.29 and C4.02.30. If it isn't really next to them, its 55 cables are now too short. Move it, or give it its own row and a bridge.
 - **Racks with no outer width in NetBox count as 24 in.** 104 racks have no outer width. Fill it in where cabinets are wider, so spacing is right.
-- **Racks with no floor plan position sit at x = 0.** In `_build_rack_index` their `center_offset` stays 0, so two such racks in the same row get no horizontal run between them.
+- **Positions from rack names are guesses.** Sites without a floor plan rely on `_estimate_offsets`. Odd names give odd rows: Charlotte's `CAB 007 S42` and `CAB-005 S00` become two different rows, and Hollister's `iseries` (no number) has no row. A floor plan always wins, so lay out any site whose numbers matter.
+- **Rows with the same name in different locations are treated as one row** for unplaced racks (`row` is just the label), so a cable between them gets no aisle or bridge.
 - **`check.js` can fail once right after a NetBox restart** ("location TomSelect not found"). Run it again; it passed on the second run.
 
 - **Saves now need NetBox permissions.** Users who aren't superusers need "change rack" (floor plans) and "change cable" (lengths), or their saves are refused.
