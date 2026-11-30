@@ -114,6 +114,64 @@ export function autoLayout(racks, aisleWidth) {
   });
   return { rows: rows, rackPositions: rackPositions };
 }
+// Row guessed from a rack name, same rule as _parse_rack_name in views.py:
+// everything before the last number ("014.001.007" -> "014.001").
+export function guessRowFromName(name) {
+  const m = String(name || "").trim().match(/^(.*?)(\d+)$/);
+  if (!m) return null;
+  const row = m[1].replace(/[ .,\-_/]+$/, "").trim().toUpperCase();
+  return /^\d+$/.test(row) ? String(parseInt(row, 10)) : row;
+}
+
+// Add racks that aren't on the floor plan yet, without touching anything
+// already there (row ids, names, order, positions; bridges point at row ids).
+// Each new rack joins the row matching its guessed row from the rack name
+// (by id, "row-<guess>", label, or a row already holding racks whose names
+// give the same guess, e.g. 014.001.008 joins "S14 Row 1" with
+// 014.001.001-007), or a new row added at the bottom, and
+// sits flush at the end of that row in position order.
+// Returns { layout, added, newRows }.
+export function addUnplacedRacks(racks, layout, aisleWidth) {
+  const aw = aisleWidth || 60;
+  const rows = ((layout && layout.rows) || []).map(r => Object.assign({}, r));
+  const rowIds = new Set(rows.map(r => r.id));
+  const rp = {};
+  Object.entries((layout && layout.rackPositions) || {}).forEach(([id, p]) => { if (rowIds.has(p.rowId)) rp[id] = p; });
+  const unplaced = racks.filter(r => !rp[r.id]);
+  const groups = {};
+  unplaced.forEach(r => { const k = r.row == null || r.row === "" ? "?" : String(r.row); (groups[k] = groups[k] || []).push(r); });
+  const keys = Object.keys(groups).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  let newRows = 0;
+  keys.forEach(k => {
+    let row = rows.find(r => r.id === k) || rows.find(r => r.id === "row-" + k)
+           || rows.find(r => r.label === k || r.label === "Row " + k)
+           || rows.find(rw => Object.entries(rp).some(([id, p]) => {
+                const x = p.rowId === rw.id && racks.find(q => String(q.id) === String(id));
+                return x && guessRowFromName(x.name) === k;
+              }));
+    if (!row) {
+      let id = "row-" + k, n = 2;
+      while (rowIds.has(id)) id = "row-" + k + "-" + (n++);
+      const last = rows[rows.length - 1];
+      row = { id, label: "Row " + k, y: last ? (Number(last.y) || 0) + (last.aisleAfter || aw) : 0, aisleAfter: aw };
+      rows.push(row); rowIds.add(id); newRows++;
+    }
+    let edge = 0;
+    Object.entries(rp).forEach(([id, p]) => {
+      if (p.rowId !== row.id) return;
+      const r = racks.find(x => String(x.id) === String(id));
+      edge = Math.max(edge, Number(p.x) + ((r && r.width_in) || 24) / 2);
+    });
+    groups[k].slice().sort((a, b) => (a.pos || 0) - (b.pos || 0) || String(a.name).localeCompare(String(b.name)))
+      .forEach(r => {
+        const w = r.width_in || 24;
+        rp[r.id] = { x: Math.round((edge + w / 2) * 10) / 10, rowId: row.id };
+        edge += w;
+      });
+  });
+  return { layout: Object.assign({}, layout, { rows, rackPositions: rp }), added: unplaced.length, newRows };
+}
+
 // Cable routing between racks. This is a line-for-line port of the server's
 // _build_rack_index / _build_bridge_graph / _bridge_path / _calc_length
 // routing in views.py, so the Calculator and the BOM give the same length.

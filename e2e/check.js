@@ -84,8 +84,32 @@ const check = (name, ok, detail = "") => {
   await shot("2-suite15-floorplan");
 
   await setLocation("126");
-  rows = await waitForRows(["S14 Row 1", "S 14 Row 2"]);
-  check("Suite 14 shows only its own rows", JSON.stringify(rows) === JSON.stringify(["S14 Row 1", "S 14 Row 2"]), rows.join(", "));
+  const S14_ROWS = ["S14 Row 1", "S 14 Row 2", "Row 014.003", "Row 014.004"];
+  rows = await waitForRows(S14_ROWS);
+  check("Suite 14 shows only its own rows, in floor order", JSON.stringify(rows) === JSON.stringify(S14_ROWS), rows.join(", "));
+  // Editor controls for rearranging (looked at only; never clicked, since they save).
+  const ctl = await page.evaluate(() => {
+    const root = document.querySelector("#cable-calc-root");
+    const btns = [...root.querySelectorAll("button")];
+    return {
+      add: btns.some(b => b.textContent.trim() === "Add unplaced racks from NetBox"),
+      oldAuto: btns.some(b => b.textContent.includes("Auto-layout")),
+      up: btns.filter(b => b.title === "Move row up").map(b => b.disabled),
+      down: btns.filter(b => b.title === "Move row down").map(b => b.disabled),
+    };
+  });
+  check("floor plan has row up/down buttons (first up and last down disabled)",
+        ctl.up.length === 4 && ctl.down.length === 4 && ctl.up[0] && !ctl.up[1] && ctl.down[3] && !ctl.down[2],
+        `up ${JSON.stringify(ctl.up)} down ${JSON.stringify(ctl.down)}`);
+  check("floor plan has the safe 'Add unplaced racks' button, not the old Auto-layout", ctl.add && !ctl.oldAuto, JSON.stringify(ctl));
+  // A click without moving selects a rack (nothing is saved); "Remove" is never clicked.
+  const rackG = page.locator("#cable-calc-root svg g", { hasText: "014.001.003" }).first();
+  await rackG.click();
+  const sel = await page.locator("#cable-calc-root", { hasText: "Selected:" }).locator("code", { hasText: "014.001.003" }).count()
+    .catch(() => 0);
+  const removeBtn = await page.getByRole("button", { name: "Remove from floor plan" }).count();
+  check("clicking a rack selects it and offers 'Remove from floor plan'", sel > 0 && removeBtn === 1, `selected=${sel} removeButton=${removeBtn}`);
+  await page.getByRole("button", { name: "Deselect" }).click().catch(() => {});
   await shot("3-suite14-floorplan");
 
   await setLocation("");

@@ -148,12 +148,21 @@ Recent work, in order:
    - Dry run against every site: sites with floor plans (105, 114) are unchanged; the 22 others got longer, e.g. Medford and Watertown 32,850 -> 41,300 ft of stock each, Starrett-Lehigh 14,815 -> 23,784 ft. Total for sites with no floor plan: 112,729 -> 151,548 ft. Browser and server routing match on every site (checked offline; putting the old `x: 0` back gives 4,981 mismatches).
    - `check.js` gains a parity check for site 111 (no floor plan).
 
-**Status:** everything through item 20 (bundle `v=28`, CSS `v=3`) is deployed (`18fb235`), and `check.js` passes 28/28. The live Medford BOM matches the dry run (41,307 ft). Nothing is merged to `main` yet.
+21. Rearranging rows and racks (2026-11-30, bundle `v=29`). Suite 14 gained rows 014.003 and 014.004, and someone clicked "Auto-layout from NetBox", which rebuilt every row: `autoLayout` grouped placed racks by their floor plan row id, so the old rows came back as "Row row-1790779119524" with new ids. The site-level S14 to S15 bridges point at the old ids, so 144 cables went to "no bridge". Fixes:
+   - "Auto-layout from NetBox" is replaced by "Add unplaced racks from NetBox" (`addUnplacedRacks` in floorplan.js). It only adds racks that aren't placed (or point at a deleted row). Each joins the matching row (by id, `row-<guess>`, label, or a row whose racks' names give the same guess via `guessRowFromName`, which mirrors `_parse_rack_name`), or a new row at the bottom, flush at the row's end. Existing rows, names, order, positions and bridges are never touched. `autoLayout` is still exported but no longer used by the editor.
+   - ▲/▼ buttons on each row change the row order (row ids stay the same, so bridges keep working). Row order matters: neighbouring rows in a location are taken to be one aisle apart.
+   - Clicking a rack (under 4 px of movement) selects it; "Remove from floor plan" sends it back to the Unpositioned list after a confirm.
+   - Live data: Suite 14 repaired (old row ids and names restored, rows ordered 014.001, 014.002, 014.003, 014.004 as the user confirmed). 0 missing bridges again; S14 to S15 back to 61 to 76 ft.
+   - `check.js`: Suite 14 now expects 4 rows in that order, plus checks for the ▲/▼ buttons, the new button, and click-to-select (never clicks anything that saves).
+
+**Status:** everything through item 20 (bundle `v=28`, CSS `v=3`) is deployed (`18fb235`). Item 21 (`v=29`) is built but not committed or deployed; its Suite 14 data repair is already live. Nothing is merged to `main` yet.
 
 **Before merging to `main`:** nothing blocking is open; see Known issues for smaller items.
 
 Data changes made outside git (live layout files):
 - `site_105.json` was cleaned (4 empty leftover rows and 2 broken bridges removed).
+- 2026-11-30: Suite 14 (`site_105_loc_126.json`) repaired after the Auto-layout click: rows `row-row-1790779119524` and `row-row-1790779137899` renamed back to `row-1790779119524` "S14 Row 1" and `row-1790779137899` "S 14 Row 2", rows reordered 001 to 004. The broken file is backed up as `site_105_loc_126.after-autolayout.json` in the session scratchpad.
+- 2026-11-30: the `cablecalc-e2e` user and its "cablecalc-e2e view only" permission had been deleted from NetBox; both were recreated as before (no password, view on site, location, rack, device, cable).
 - 2026-11-30: racks re-spaced flush at real width in `site_105_loc_126.json` (S14, 30 in), `site_105_loc_125.json` (S15, 24 in), `site_114.json` and `site_114_loc_132.json` (24, 24, 29.5 in). Bridges were left as they were (they sit at x = 12 and 18, the start of the rows). The old files were backed up to the session scratchpad, which isn't permanent.
 
 ## Known issues / next steps

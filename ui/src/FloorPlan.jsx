@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from "react";
-import { autoLayout, saveBridges } from "./floorplan.js";
+import { addUnplacedRacks } from "./floorplan.js";
 
 // Racks are drawn at true width (SCALE px per inch), so racks dragged side by
 // side end up as far apart as real side-by-side cabinets. Earlier versions
@@ -69,6 +69,8 @@ export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBrid
   const [addingBridge,setAddingBridge] = useState(false);
   const [editBridge,setEditBridge] = useState(null);
   const [canvasWidth,setCanvasWidth] = useState(900);
+  const [selected,setSelected] = useState(null); // rack id picked by clicking it
+  const [notice,setNotice] = useState("");
 
   useEffect(()=>{
     if (!canvasRef.current) return;
@@ -100,13 +102,19 @@ export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBrid
   const onMouseDown = useCallback((e,rackId)=>{
     e.preventDefault();
     const rect=canvasRef.current.getBoundingClientRect();
-    dragging.current={rackId,startXPx:e.clientX-rect.left,startX:(layout.rackPositions[rackId]&&layout.rackPositions[rackId].x)||0};
+    dragging.current={rackId,startXPx:e.clientX-rect.left,startYPx:e.clientY-rect.top,moved:false,
+      startX:(layout.rackPositions[rackId]&&layout.rackPositions[rackId].x)||0};
   },[layout]);
 
   const onMouseMove = useCallback((e)=>{
   if (!dragging.current) return;
   const rect=canvasRef.current.getBoundingClientRect();
   const xPx=e.clientX-rect.left; const yPx=e.clientY-rect.top;
+  // Under 4 px of movement it's a click (select), not a drag.
+  if (!dragging.current.moved) {
+    if (Math.abs(xPx-dragging.current.startXPx)<4 && Math.abs(yPx-dragging.current.startYPx)<4) return;
+    dragging.current.moved=true;
+  }
   const rawX=dragging.current.startX+pxToIn(xPx-dragging.current.startXPx);
   let targetRowId=layout.rackPositions[dragging.current.rackId]&&layout.rackPositions[dragging.current.rackId].rowId;
   for (let i=0;i<rowBands.length;i++){
@@ -130,6 +138,7 @@ export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBrid
   const onMouseUp = useCallback(()=>{
   if (dragging.current){
     const savedLayout = dragging.current.pendingLayout;
+    if (!dragging.current.moved) { const id=dragging.current.rackId; setSelected(s=>s===id?null:id); }
     dragging.current = null;
     if (savedLayout) {
       onSave(savedLayout);
@@ -193,7 +202,40 @@ export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBrid
     setBridges(nextBridges);
   },[layout,bridges,setLayout,onSave,setBridges]);
 
-  const runAutoLayout = ()=>{onSave(autoLayout(racks));};
+  // Adds only racks that aren't placed yet; existing rows, names, order,
+  // positions and bridges stay as they are.
+  const runAddUnplaced = ()=>{
+    const res=addUnplacedRacks(racks,layout);
+    if (!res.added) { setNotice("Every rack is already on the floor plan."); return; }
+    setLayout(res.layout); onSave(res.layout);
+    setNotice(`Added ${res.added} rack${res.added>1?"s":""}`+(res.newRows?` and ${res.newRows} new row${res.newRows>1?"s":""} at the bottom (use ▲▼ to move rows)`:"")+".");
+  };
+
+  // Row order matters: neighbouring rows in a location are taken to be one
+  // aisle apart. Row ids don't change, so bridges keep working.
+  const moveRow = (rowId,dir)=>{
+    setLayout(prev=>{
+      const rows=[...prev.rows]; const i=rows.findIndex(r=>r.id===rowId); const j=i+dir;
+      if (i<0||j<0||j>=rows.length) return prev;
+      [rows[i],rows[j]]=[rows[j],rows[i]];
+      let y=0; const fixed=rows.map(r=>{const out={...r,y}; y+=r.aisleAfter||60; return out;});
+      const next={...prev,rows:fixed};
+      onSave(next);
+      return next;
+    });
+  };
+
+  const removeRack = (rackId)=>{
+    const rack=rackMap[rackId];
+    if (!window.confirm(`Take ${rack?rack.name:"this rack"} off the floor plan? It goes back to the Unpositioned list; the rack stays in NetBox.`)) return;
+    setLayout(prev=>{
+      const rp={...prev.rackPositions}; delete rp[rackId];
+      const next={...prev,rackPositions:rp};
+      onSave(next);
+      return next;
+    });
+    setSelected(null);
+  };
   const contentW=Math.max(0,...positionedRacks.map(r=>r.xPx+r.wPx),...bridges.map(b=>inToPx(b.x||0)))+80;
   const svgW=Math.max(canvasWidth,600,contentW);
   const svgH=Math.max(totalH+ROW_H,120);
@@ -201,9 +243,10 @@ export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBrid
   return (
     <div>
       <div className="d-flex gap-2 align-items-center mb-2 flex-wrap">
-        <button className="btn btn-outline-secondary btn-sm" onClick={runAutoLayout}>Auto-layout from NetBox</button>
+        <button className="btn btn-outline-secondary btn-sm" onClick={runAddUnplaced}
+          title="Puts racks that aren't on the floor plan yet into a matching row (or a new one). Leaves everything already placed alone.">Add unplaced racks from NetBox</button>
         <button className="btn btn-outline-primary btn-sm" onClick={()=>{setAddingBridge(true);setEditBridge(null);}}>+ Add bridge</button>
-        <span className="text-muted ms-2" style={{fontSize:12}}>Drag racks to reposition. Racks snap flush to their neighbours; leave a gap where there's a pillar. Grid: {GRID}" snap.</span>
+        <span className="text-muted ms-2" style={{fontSize:12}}>Drag racks to move them; click a rack to select it. Racks snap flush to their neighbours; leave a gap where there's a pillar. Grid: {GRID}" snap.</span>
       </div>
 
       {(addingBridge||editBridge)&&(
@@ -262,6 +305,10 @@ export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBrid
                   });
                 }}/>
               <span className="text-muted">in</span>
+              <button type="button" className="btn btn-sm btn-outline-secondary py-0 px-1" style={{fontSize:10}}
+                title="Move row up" disabled={i===0} onClick={()=>moveRow(row.id,-1)}>▲</button>
+              <button type="button" className="btn btn-sm btn-outline-secondary py-0 px-1" style={{fontSize:10}}
+                title="Move row down" disabled={i===layout.rows.length-1} onClick={()=>moveRow(row.id,1)}>▼</button>
               <button type="button" className="btn btn-sm btn-outline-danger py-0 px-1" style={{fontSize:10}}
                 title="Delete row" onClick={()=>deleteRow(row.id)}>×</button>
             </div>
@@ -277,11 +324,22 @@ export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBrid
         </div>
       </div></div>
 
+      {notice&&<div className="alert alert-info py-1 px-2 mb-2 d-flex align-items-center" style={{fontSize:12}}>
+        <span className="flex-grow-1">{notice}</span>
+        <button type="button" className="btn-close" style={{fontSize:9}} onClick={()=>setNotice("")}/></div>}
+      {selected!=null&&rackMap[selected]&&layout.rackPositions[selected]&&(
+        <div className="d-flex align-items-center gap-2 mb-2" style={{fontSize:12}}>
+          <span>Selected: <code>{rackMap[selected].name}</code>
+            {" "}({(layout.rows.find(r=>r.id===layout.rackPositions[selected].rowId)||{}).label}, x = {layout.rackPositions[selected].x}")</span>
+          <button className="btn btn-outline-danger btn-sm py-0" onClick={()=>removeRack(selected)}>Remove from floor plan</button>
+          <button className="btn btn-outline-secondary btn-sm py-0" onClick={()=>setSelected(null)}>Deselect</button>
+        </div>
+      )}
       <div ref={canvasRef} style={{overflowX:"auto",border:"1px solid #dee2e6",borderRadius:4,background:"#fff"}}
         onMouseMove={onMouseMove} onMouseUp={onMouseUp} onMouseLeave={onMouseUp}>
         {rowBands.length===0&&(
           <div className="text-muted text-center py-4" style={{fontSize:13}}>
-            Click "Auto-layout from NetBox" or add rows to get started.
+            Click "Add unplaced racks from NetBox" or add rows to get started.
           </div>
         )}
         <svg width={svgW} height={svgH} style={{display:"block"}}>
@@ -318,7 +376,8 @@ export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBrid
 
           {positionedRacks.map(({id,rack,band,wPx,xPx})=>(
             <g key={id} style={{cursor:"grab"}} onMouseDown={e=>onMouseDown(e,id)}>
-              <rect x={xPx} y={band.bandY+4} width={wPx} height={ROW_H-8} fill="#fff" stroke="#7F77DD" strokeWidth={1.5} rx={3}/>
+              <rect x={xPx} y={band.bandY+4} width={wPx} height={ROW_H-8} fill={selected===id?"#fff3cd":"#fff"}
+                stroke={selected===id?"#d63939":"#7F77DD"} strokeWidth={selected===id?2.5:1.5} rx={3}/>
               <text x={xPx+wPx/2} y={band.bandY+ROW_H/2+4} textAnchor="middle"
                 transform={`rotate(-90,${xPx+wPx/2},${band.bandY+ROW_H/2})`}
                 style={{fontSize:11,fill:"#333",fontFamily:"monospace",pointerEvents:"none"}}>
@@ -332,7 +391,7 @@ export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBrid
       <div className="text-muted mt-1" style={{fontSize:11}}>
         <span style={{color:"#1D9E75"}}>&#9632;</span> Green = fiber tray &nbsp;
         <span style={{color:"#D85A30"}}>&#9632;</span> Orange = copper/ladder rack &nbsp;&middot;&nbsp;
-        Bridges: (F) = fiber, (C) = copper &nbsp;&middot;&nbsp; Drag racks to reposition.
+        Bridges: (F) = fiber, (C) = copper &nbsp;&middot;&nbsp; Drag racks to reposition; click one to select or remove it.
       </div>
     </div>
   );
