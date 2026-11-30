@@ -155,7 +155,7 @@ Recent work, in order:
    - Live data: Suite 14 repaired (old row ids and names restored, rows ordered 014.001, 014.002, 014.003, 014.004 as the user confirmed). 0 missing bridges again; S14 to S15 back to 61 to 76 ft.
    - `check.js`: Suite 14 now expects 4 rows in that order, plus checks for the ▲/▼ buttons, the new button, and click-to-select (never clicks anything that saves).
 
-**Status:** everything through item 20 (bundle `v=28`, CSS `v=3`) is deployed (`18fb235`). Item 21 (`v=29`) is built but not committed or deployed; its Suite 14 data repair is already live. Nothing is merged to `main` yet.
+**Status:** everything through item 21 (bundle `v=29`, CSS `v=3`) is deployed (`3dceaa9`), and `check.js` passes 31/31. Nothing is merged to `main` yet.
 
 **Before merging to `main`:** nothing blocking is open; see Known issues for smaller items.
 
