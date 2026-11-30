@@ -1,12 +1,11 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { groupRowsByLocation, isCrossLocationBridge } from "./floorplan.js";
 
-const SCALE = 0.5;
+const SCALE = 2; // same true-width scale as FloorPlan.jsx
 const ROW_H = 72;
 const AISLE_H = 48;
 const TRAY_Y = 12;
 const GROUP_HEADER_H = 28;
-const MIN_RACK_PX = 80;
 const ROW_COLORS = ["#e8f4fd","#e8fdf0","#fdf8e8","#fdeae8","#f0e8fd","#e8fdfd"];
 const rowColor = idx => ROW_COLORS[idx % ROW_COLORS.length];
 const inToPx = inches => inches*SCALE;
@@ -116,7 +115,7 @@ export default function SiteLayout({racks, layout, bridges, setBridges, location
     const pos = layout.rackPositions[idStr];
     const rack = rackMap[id]; if (!rack) return null;
     const band = rowBandMap[pos.rowId]; if (!band) return null;
-    const wPx = Math.max(MIN_RACK_PX, inToPx(rack.width_in||24));
+    const wPx = inToPx(rack.width_in||24);
     const xPx = inToPx(pos.x)-wPx/2;
     return { id, rack, band, wPx, xPx };
   }).filter(Boolean),[layout.rackPositions, rackMap, rowBandMap]);
@@ -139,7 +138,8 @@ export default function SiteLayout({racks, layout, bridges, setBridges, location
     setBridges((bridges||[]).filter(b=>b.id!==id));
   },[bridges,setBridges]);
 
-  const svgW = Math.max(canvasWidth, 600);
+  const contentW = Math.max(0, ...positionedRacks.map(r=>r.xPx+r.wPx), ...crossBridges.map(b=>inToPx(b.x||0))) + 80;
+  const svgW = Math.max(canvasWidth, 600, contentW);
   const svgH = Math.max(totalH, 120);
 
   if (rows.length===0) {

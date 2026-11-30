@@ -131,9 +131,12 @@ def _rack_width_in(rack, cfg):
                 return val * MM_TO_IN if unit == "mm" else val
             except (TypeError, ValueError):
                 pass
-    # Fall back to rack's own width field (19 or 23 inches) + 0.3in for side clearance
-    if rack.width:
-        return float(rack.width) + 0.3
+    # NetBox's outer width is the cabinet's real footprint, which is what sets
+    # the spacing of side-by-side racks. rack.width is only the rail width
+    # (19 or 23 in), far narrower than the cabinet, so it isn't used.
+    if rack.outer_width:
+        w = float(rack.outer_width)
+        return w * MM_TO_IN if rack.outer_unit == "mm" else w
     return default
 
 def _parse_rack_name(name):

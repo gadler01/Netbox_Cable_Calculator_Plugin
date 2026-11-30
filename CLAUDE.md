@@ -130,7 +130,13 @@ Recent work, in order:
 
 18. Ways into the plugin from NetBox (2026-11-25): a "Cable Length Calculator" link under the Plugins menu (`navigation.py`, needs `dcim.view_site`), and a "Cable calculator" button on site, location and rack detail pages (`template_content.py`). The button opens the plugin scoped to that site, or that location (a rack uses its own location). It's hidden when the user can't view the site, and drops the location if they can't view that. Backend-only: no bundle change. Tested read-only in NetBox's shell for a superuser, the e2e user and a tenant-scoped user (who doesn't see it on site 105 but does on their own site 113). `check.js` gains 4 checks for the menu link and buttons.
 
-**Status:** `v=26` (stock sizes) is deployed. Item 18 (menu link and buttons) is deployed too. Nothing is merged to `main` yet.
+19. Racks spaced at their real width (2026-11-30, bundle `v=27`): the floor plan editor drew every rack at least 80 px wide at 0.5 px/in, so racks dragged side by side were saved 156 in (13 ft) apart. Same-row cables in Suite 14 came out up to 94 ft (50 m stock) instead of about 31 ft. Fixes:
+   - `FloorPlan.jsx` and `SiteLayout.jsx` draw racks at true width (`SCALE = 2` px/in, no minimum width), and the canvas widens to fit long rows.
+   - A dragged rack snaps flush to a neighbour when an edge is within 8 in, otherwise to a 6 in grid, so gaps for pillars are still possible. "Add to row" places a rack flush at the row's end.
+   - `_rack_width_in` uses NetBox's rack outer width (mm or in), falling back to `rack_spacing_default` (24 in). Before, it used the 19 in rail width plus 0.3 in.
+   - Live data: Suite 14 and Suite 15 racks were re-spaced flush in the same order (S14 at 30 in, S15 at 24 in). Backups of the old files are in the session scratchpad. Site 105 same-row cables: 6 to 31 ft raw (was 17 to 94); S14 to S15: 61 to 76 ft (was 71 to 85); total stock from 80,244 to 39,144 ft equivalent. No 50 m cables left. Site 114 has the same 156 in spacing and was not changed.
+
+**Status:** `v=26` (stock sizes) is deployed. Item 18 (menu link and buttons) is deployed too. Item 19's live data change is made; its code (`v=27`) is not committed or deployed yet. Nothing is merged to `main` yet.
 
 **Before merging to `main`:** nothing blocking is open; see Known issues for smaller items.
 

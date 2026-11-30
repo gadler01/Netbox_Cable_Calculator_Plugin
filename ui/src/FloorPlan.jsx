@@ -1,17 +1,33 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { autoLayout, saveBridges } from "./floorplan.js";
 
-const GRID = 12;
-const SCALE = 0.5;
+// Racks are drawn at true width (SCALE px per inch), so racks dragged side by
+// side end up as far apart as real side-by-side cabinets. Earlier versions
+// drew every rack at least 160 in wide, which spaced them ~13 ft apart.
+const GRID = 6;
+const SCALE = 2;
+const EDGE_SNAP = 8; // inches: a dragged rack this close to a neighbour sits flush
 const ROW_H = 72;
 const AISLE_H = 48;
 const TRAY_Y = 12;
-const MIN_RACK_PX = 80;
 const ROW_COLORS = ["#e8f4fd","#e8fdf0","#fdf8e8","#fdeae8","#f0e8fd","#e8fdfd"];
 const rowColor = idx => ROW_COLORS[idx % ROW_COLORS.length];
 const snap = (val,grid) => Math.round(val/grid)*grid;
 const inToPx = inches => inches*SCALE;
 const pxToIn = px => px/SCALE;
+const widthOf = rack => (rack && rack.width_in) || 24;
+
+// Snap a dragged rack's centre x flush against a neighbour in the row when
+// an edge is within EDGE_SNAP, else to the grid. Gaps (pillars) stay possible.
+function snapRackX(x, w, others) {
+  let best = null;
+  others.forEach(o => {
+    [o.x + o.w/2 + w/2, o.x - o.w/2 - w/2].forEach(c => {
+      if (Math.abs(c - x) <= EDGE_SNAP && (best === null || Math.abs(c - x) < Math.abs(best - x))) best = c;
+    });
+  });
+  return best !== null ? Math.round(best*10)/10 : snap(x, GRID);
+}
 
 function BridgeForm({rows, bridge, onSave, onCancel}) {
   const [form, setForm] = useState(bridge || {label:"",x:120,rowIdA:(rows[0]&&rows[0].id)||"",rowIdB:(rows[1]&&rows[1].id)||"",lengthIn:36,pathType:"copper"});
@@ -73,7 +89,7 @@ export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBrid
     const id=parseInt(idStr); const pos=layout.rackPositions[idStr];
     const rack=rackMap[id]; if(!rack) return null;
     const band=rowBands.find(b=>b.id===pos.rowId); if(!band) return null;
-    const wPx=Math.max(MIN_RACK_PX,inToPx(rack.width_in||24));
+    const wPx=inToPx(widthOf(rack));
     const xPx=inToPx(pos.x)-wPx/2;
     return {id,rack,pos,band,wPx,xPx};
   }).filter(Boolean);
@@ -91,12 +107,16 @@ export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBrid
   if (!dragging.current) return;
   const rect=canvasRef.current.getBoundingClientRect();
   const xPx=e.clientX-rect.left; const yPx=e.clientY-rect.top;
-  const newX=snap(dragging.current.startX+pxToIn(xPx-dragging.current.startXPx),GRID);
+  const rawX=dragging.current.startX+pxToIn(xPx-dragging.current.startXPx);
   let targetRowId=layout.rackPositions[dragging.current.rackId]&&layout.rackPositions[dragging.current.rackId].rowId;
   for (let i=0;i<rowBands.length;i++){
     if (yPx>=rowBands[i].bandY&&yPx<rowBands[i].bandY+ROW_H){targetRowId=rowBands[i].id;break;}
   }
   if (targetRowId) {
+    const others=Object.entries(layout.rackPositions)
+      .filter(([id,p])=>p.rowId===targetRowId&&String(id)!==String(dragging.current.rackId))
+      .map(([id,p])=>({x:p.x,w:widthOf(rackMap[id])}));
+    const newX=snapRackX(rawX,widthOf(rackMap[dragging.current.rackId]),others);
     setLayout(prev=>{
       const rp=Object.assign({},prev.rackPositions);
       rp[dragging.current.rackId]={x:Math.max(0,newX),rowId:targetRowId};
@@ -105,7 +125,7 @@ export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBrid
       return next;
     });
   }
-},[layout,rowBands,setLayout]);
+},[layout,rowBands,rackMap,setLayout]);
 
   const onMouseUp = useCallback(()=>{
   if (dragging.current){
@@ -119,8 +139,9 @@ export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBrid
 
   const dropOnRow = useCallback((rackId,rowId)=>{
   const rack=rackMap[rackId];
-  const others=Object.values(layout.rackPositions).filter(p=>p.rowId===rowId).map(p=>p.x);
-  const maxX=others.length>0?Math.max(...others)+(rack&&rack.width_in||24):(rack&&rack.width_in||24)/2;
+  // Place it flush against the right-hand end of the row.
+  const ends=Object.entries(layout.rackPositions).filter(([,p])=>p.rowId===rowId).map(([id,p])=>p.x+widthOf(rackMap[id])/2);
+  const maxX=(ends.length>0?Math.max(...ends):0)+widthOf(rack)/2;
   setLayout(prev=>{
     const rp=Object.assign({},prev.rackPositions);
     rp[rackId]={x:maxX,rowId};
@@ -173,7 +194,8 @@ export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBrid
   },[layout,bridges,setLayout,onSave,setBridges]);
 
   const runAutoLayout = ()=>{onSave(autoLayout(racks));};
-  const svgW=Math.max(canvasWidth,600);
+  const contentW=Math.max(0,...positionedRacks.map(r=>r.xPx+r.wPx),...bridges.map(b=>inToPx(b.x||0)))+80;
+  const svgW=Math.max(canvasWidth,600,contentW);
   const svgH=Math.max(totalH+ROW_H,120);
 
   return (
@@ -181,7 +203,7 @@ export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBrid
       <div className="d-flex gap-2 align-items-center mb-2 flex-wrap">
         <button className="btn btn-outline-secondary btn-sm" onClick={runAutoLayout}>Auto-layout from NetBox</button>
         <button className="btn btn-outline-primary btn-sm" onClick={()=>{setAddingBridge(true);setEditBridge(null);}}>+ Add bridge</button>
-        <span className="text-muted ms-2" style={{fontSize:12}}>Drag racks to reposition. Grid: {GRID}" snap.</span>
+        <span className="text-muted ms-2" style={{fontSize:12}}>Drag racks to reposition. Racks snap flush to their neighbours; leave a gap where there's a pillar. Grid: {GRID}" snap.</span>
       </div>
 
       {(addingBridge||editBridge)&&(
