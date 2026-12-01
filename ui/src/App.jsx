@@ -593,11 +593,22 @@ export default function App({racks=[],devices=[],cfg={},siteTree=[],selected={}}
       // written empty so leftover site-level rows from older versions get
       // cleared instead of re-saved forever.
       const crossLocationOnly = b.filter(br=>isCrossLocationBridge(layoutRef.current.rows||[],br));
-      saveToServer({rows:[],rackPositions:{}}, crossLocationOnly, pendingSite, pendingLocation)
+      saveToServer({rows:[],rackPositions:{},locationLinks:layoutRef.current.locationLinks||[]}, crossLocationOnly, pendingSite, pendingLocation)
         .then(ok=>setSaveStatus(ok?"saved":"error"));
     } else {
       saveToServer(layoutRef.current,b, pendingSite, pendingLocation).then(ok=>setSaveStatus(ok?"saved":"error"));
     }
+  };
+
+  // Site view only: distances between locations live in the site-level
+  // file next to the cross-location bridges.
+  const setLocationLinksAndSave = (links)=>{
+    const next={...layoutRef.current,locationLinks:links};
+    setLayout(next); layoutRef.current=next;
+    setSaveStatus("saving");
+    const crossLocationOnly=(bridgesRef.current||[]).filter(br=>isCrossLocationBridge(next.rows||[],br));
+    saveToServer({rows:[],rackPositions:{},locationLinks:links}, crossLocationOnly, pendingSite, pendingLocation)
+      .then(ok=>setSaveStatus(ok?"saved":"error"));
   };
 
   const si=(k,v)=>setInfra(p=>({...p,[k]:v}));
@@ -848,9 +859,11 @@ export default function App({racks=[],devices=[],cfg={},siteTree=[],selected={}}
           </div>
           {showSiteLayout
             ? <SiteLayout racks={filteredRacks||[]} layout={layout||{rows:[],rackPositions:{}}}
-                bridges={bridges||[]} setBridges={setBridgesAndSave} locations={locations} siteName={currentSite?.name}/>
+                bridges={bridges||[]} setBridges={setBridgesAndSave} locations={locations} siteName={currentSite?.name}
+                setLocationLinks={setLocationLinksAndSave}/>
             : <FloorPlan racks={filteredRacks||[]} layout={layout||{rows:[],rackPositions:{}}}
-                setLayout={setLayout} onSave={setLayoutAndSave} bridges={bridges||[]} setBridges={setBridgesAndSave}/>}
+                setLayout={setLayout} onSave={setLayoutAndSave} bridges={bridges||[]} setBridges={setBridgesAndSave}
+                aisleWidth={cfg.aisle_width??60}/>}
         </div>
       )}
 

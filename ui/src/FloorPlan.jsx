@@ -8,7 +8,9 @@ const GRID = 6;
 const SCALE = 2;
 const EDGE_SNAP = 8; // inches: a dragged rack this close to a neighbour sits flush
 const ROW_H = 72;
-const AISLE_H = 48;
+// The gap drawn between rows follows each row's "aisle after" distance
+// (60 in draws as 48 px, as before), kept between 16 and 200 px.
+const aislePx = (row,aw) => { const v=parseFloat(row&&row.aisleAfter); return Math.min(200,Math.max(16,(Number.isFinite(v)?v:aw)*0.8)); };
 const TRAY_Y = 12;
 const ROW_COLORS = ["#e8f4fd","#e8fdf0","#fdf8e8","#fdeae8","#f0e8fd","#e8fdfd"];
 const rowColor = idx => ROW_COLORS[idx % ROW_COLORS.length];
@@ -63,7 +65,8 @@ function BridgeForm({rows, bridge, onSave, onCancel}) {
   );
 }
 
-export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBridges}) {
+export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBridges,aisleWidth}) {
+  const aw = Number(aisleWidth) || 60; // configured aisle width: default gap for rows with none set
   const canvasRef = useRef(null);
   const dragging = useRef(null);
   const [addingBridge,setAddingBridge] = useState(false);
@@ -82,10 +85,13 @@ export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBrid
   const rackMap = {};
   racks.forEach(r=>{rackMap[r.id]=r;});
 
-  const rowBands = layout.rows.map((row,i)=>({
-    ...row, bandY:i*(ROW_H+AISLE_H), aisleY:i*(ROW_H+AISLE_H)+ROW_H, color:rowColor(i)
-  }));
-  const totalH = rowBands.length*(ROW_H+AISLE_H);
+  let bandTop = 0;
+  const rowBands = layout.rows.map((row,i)=>{
+    const band={...row, bandY:bandTop, aisleY:bandTop+ROW_H, aisleH:aislePx(row,aw), color:rowColor(i)};
+    bandTop += ROW_H+band.aisleH;
+    return band;
+  });
+  const totalH = bandTop;
 
   const positionedRacks = Object.keys(layout.rackPositions).map(idStr=>{
     const id=parseInt(idStr); const pos=layout.rackPositions[idStr];
@@ -205,7 +211,7 @@ export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBrid
   // Adds only racks that aren't placed yet; existing rows, names, order,
   // positions and bridges stay as they are.
   const runAddUnplaced = ()=>{
-    const res=addUnplacedRacks(racks,layout);
+    const res=addUnplacedRacks(racks,layout,aw);
     if (!res.added) { setNotice("Every rack is already on the floor plan."); return; }
     setLayout(res.layout); onSave(res.layout);
     setNotice(`Added ${res.added} rack${res.added>1?"s":""}`+(res.newRows?` and ${res.newRows} new row${res.newRows>1?"s":""} at the bottom (use ▲▼ to move rows)`:"")+".");
@@ -213,13 +219,13 @@ export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBrid
 
   // Row order matters: neighbouring rows in a location are taken to be one
   // aisle apart. Row ids don't change, so bridges keep working.
+  const withY = rows=>{ let y=0; return rows.map(r=>{const out={...r,y}; const v=parseFloat(r.aisleAfter); y+=Number.isFinite(v)?v:aw; return out;}); };
   const moveRow = (rowId,dir)=>{
     setLayout(prev=>{
       const rows=[...prev.rows]; const i=rows.findIndex(r=>r.id===rowId); const j=i+dir;
       if (i<0||j<0||j>=rows.length) return prev;
       [rows[i],rows[j]]=[rows[j],rows[i]];
-      let y=0; const fixed=rows.map(r=>{const out={...r,y}; y+=r.aisleAfter||60; return out;});
-      const next={...prev,rows:fixed};
+      const next={...prev,rows:withY(rows)};
       onSave(next);
       return next;
     });
@@ -294,16 +300,20 @@ export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBrid
                 defaultValue={row.label} key={row.id+":"+row.label}
                 onBlur={e=>{const v=e.target.value.trim();if(v&&v!==row.label) renameRow(row.id,v); else e.target.value=row.label;}}
                 onKeyDown={e=>{if(e.key==="Enter") e.target.blur();}}/>
-              <span className="text-muted">aisle after:</span>
-              <input type="number" className="form-control form-control-sm" style={{width:60}} value={row.aisleAfter||60}
-                onChange={e=>{
-                  const v=parseFloat(e.target.value)||60;
+              <span className="text-muted" title="Cable run across the aisle from this row to the next row down">gap to next row:</span>
+              <input type="number" min="0" className="form-control form-control-sm" style={{width:70}}
+                defaultValue={row.aisleAfter??aw} key={row.id+":aisle:"+(row.aisleAfter??aw)}
+                onBlur={e=>{
+                  const v=parseFloat(e.target.value);
+                  if (!Number.isFinite(v)||v<0) { e.target.value=row.aisleAfter??aw; return; }
+                  if (v===(row.aisleAfter??aw)) return;
                   setLayout(prev=>{
-                    const next={...prev,rows:prev.rows.map(r=>r.id===row.id?{...r,aisleAfter:v}:r)};
+                    const next={...prev,rows:withY(prev.rows.map(r=>r.id===row.id?{...r,aisleAfter:v}:r))};
                     onSave(next);
                     return next;
                   });
-                }}/>
+                }}
+                onKeyDown={e=>{if(e.key==="Enter") e.target.blur();}}/>
               <span className="text-muted">in</span>
               <button type="button" className="btn btn-sm btn-outline-secondary" style={{fontSize:12,padding:"1px 8px",lineHeight:1.4,borderRadius:4,width:"auto",height:"auto"}}
                 title="Move row up" disabled={i===0} onClick={()=>moveRow(row.id,-1)}>↑ Up</button>
@@ -316,7 +326,7 @@ export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBrid
           <button className="btn btn-outline-secondary btn-sm" onClick={()=>{
             const id="row-"+Date.now();
             setLayout(prev=>{
-              const next={...prev,rows:[...prev.rows,{id,label:"Row "+(prev.rows.length+1),aisleAfter:60}]};
+              const next={...prev,rows:[...prev.rows,{id,label:"Row "+(prev.rows.length+1),aisleAfter:aw}]};
               onSave(next);
               return next;
             });
@@ -349,7 +359,10 @@ export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBrid
               <text x={8} y={band.bandY+15} style={{fontSize:11,fill:"#6c757d",fontWeight:500}}>{band.label}</text>
               <line x1={0} y1={band.bandY+TRAY_Y-4} x2={svgW} y2={band.bandY+TRAY_Y-4} stroke="#1D9E75" strokeWidth={1} strokeDasharray="4 4" opacity={0.5}/>
               <line x1={0} y1={band.bandY+TRAY_Y+4} x2={svgW} y2={band.bandY+TRAY_Y+4} stroke="#D85A30" strokeWidth={1} strokeDasharray="4 4" opacity={0.5}/>
-              {band.aisleY<totalH&&<rect x={0} y={band.aisleY} width={svgW} height={AISLE_H} fill="#f8f9fa" stroke="#dee2e6" strokeWidth={0.5}/>}
+              {band.aisleY+band.aisleH<totalH&&<g>
+                <rect x={0} y={band.aisleY} width={svgW} height={band.aisleH} fill="#f8f9fa" stroke="#dee2e6" strokeWidth={0.5}/>
+                <text x={8} y={band.aisleY+band.aisleH/2+4} style={{fontSize:10,fill:"#adb5bd"}}>aisle {band.aisleAfter??aw} in</text>
+              </g>}
             </g>
           ))}
 

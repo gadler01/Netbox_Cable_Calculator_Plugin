@@ -3,7 +3,9 @@ import { groupRowsByLocation, isCrossLocationBridge } from "./floorplan.js";
 
 const SCALE = 2; // same true-width scale as FloorPlan.jsx
 const ROW_H = 72;
-const AISLE_H = 48;
+// Gap drawn between rows follows each row's "gap to next row" (same rule as FloorPlan.jsx).
+const aislePx = row => { const v=parseFloat(row&&row.aisleAfter); return Math.min(200,Math.max(16,(Number.isFinite(v)?v:48)*0.8)); };
+const xBOf = b => (b.xB===undefined||b.xB===null||b.xB==="") ? (b.x||0) : b.xB;
 const TRAY_Y = 12;
 const GROUP_HEADER_H = 28;
 const ROW_COLORS = ["#e8f4fd","#e8fdf0","#fdf8e8","#fdeae8","#f0e8fd","#e8fdfd"];
@@ -40,9 +42,11 @@ function CrossLocationBridgeForm({rows, bridge, onSave, onCancel}) {
         <div className="row g-2 align-items-end">
           <div className="col-2"><label className="form-label mb-1" style={{fontSize:11}}>Label</label>
             <input className="form-control form-control-sm" value={form.label} onChange={e=>set("label",e.target.value)} placeholder="Inter-location run"/></div>
-          <div className="col-2"><label className="form-label mb-1" style={{fontSize:11}}>X position (in)</label>
+          <div className="col-1"><label className="form-label mb-1" style={{fontSize:11}} title="Where the path leaves the From row, in inches along that row">From row x (in)</label>
             <input type="number" className="form-control form-control-sm" value={form.x} onChange={e=>set("x",parseFloat(e.target.value)||0)}/></div>
-          <div className="col-1"><label className="form-label mb-1" style={{fontSize:11}}>Length (in)</label>
+          <div className="col-1"><label className="form-label mb-1" style={{fontSize:11}} title="Where the path enters the To row, in inches along that row">To row x (in)</label>
+            <input type="number" className="form-control form-control-sm" value={xBOf(form)} onChange={e=>set("xB",parseFloat(e.target.value)||0)}/></div>
+          <div className="col-1"><label className="form-label mb-1" style={{fontSize:11}} title="Cable run between the two locations, from the From row's tray to the To row's tray">Distance (in)</label>
             <input type="number" className="form-control form-control-sm" value={form.lengthIn} onChange={e=>set("lengthIn",parseFloat(e.target.value)||36)}/></div>
           <div className="col-2"><label className="form-label mb-1" style={{fontSize:11}}>Path type</label>
             <select className="form-select form-select-sm" value={form.pathType||"copper"} onChange={e=>set("pathType",e.target.value)}>
@@ -66,7 +70,55 @@ function CrossLocationBridgeForm({rows, bridge, onSave, onCancel}) {
   );
 }
 
-export default function SiteLayout({racks, layout, bridges, setBridges, locations, siteName}) {
+// Distances between two locations, used only for cables between them that
+// no bridge route joins (instead of flagging "no bridge").
+function LocationDistances({locations, links, setLinks}) {
+  const locs = locations||[];
+  const name = id => (locs.find(l=>String(l.id)===String(id))||{}).name || ("Location "+id);
+  const [a,setA] = useState(""), [b,setB] = useState(""), [d,setD] = useState("");
+  const [error,setError] = useState(null);
+  const same = (l,x,y) => (String(l.locA)===String(x)&&String(l.locB)===String(y))||(String(l.locA)===String(y)&&String(l.locB)===String(x));
+  const add = () => {
+    const v = parseFloat(d);
+    if (!a||!b||a===b) { setError("Pick two different locations."); return; }
+    if (!Number.isFinite(v)||v<0) { setError("Enter a distance in inches."); return; }
+    setLinks((links||[]).filter(l=>!same(l,a,b)).concat([{locA:Number(a),locB:Number(b),distanceIn:v}]));
+    setA(""); setB(""); setD(""); setError(null);
+  };
+  const update = (l,v) => { const n=parseFloat(v); if (!Number.isFinite(n)||n<0||n===l.distanceIn) return;
+    setLinks((links||[]).map(x=>x===l?{...x,distanceIn:n}:x)); };
+  return (
+    <div className="card mb-2"><div className="card-body p-2" style={{fontSize:12}}>
+      <div className="fw-semibold mb-1">Distances between locations</div>
+      <div className="text-muted mb-2" style={{fontSize:11}}>
+        The cable run between racks in two locations. Used only when no bridge connects them; a bridge always wins.
+      </div>
+      {(links||[]).map((l,i)=>(
+        <div key={i} className="d-flex align-items-center gap-2 mb-1">
+          <span style={{minWidth:260}}>{name(l.locA)} &harr; {name(l.locB)}</span>
+          <input type="number" min="0" className="form-control form-control-sm" style={{width:90}}
+            defaultValue={l.distanceIn} key={l.locA+"-"+l.locB+":"+l.distanceIn}
+            onBlur={e=>update(l,e.target.value)} onKeyDown={e=>{if(e.key==="Enter") e.target.blur();}}/>
+          <span className="text-muted">in ({(l.distanceIn/12).toFixed(1)} ft)</span>
+          <button type="button" className="btn btn-sm btn-outline-danger" style={{fontSize:12,padding:"1px 8px"}}
+            onClick={()=>setLinks((links||[]).filter(x=>x!==l))}>Delete</button>
+        </div>
+      ))}
+      <div className="d-flex align-items-center gap-2 mt-1 flex-wrap">
+        <select className="form-select form-select-sm" style={{width:200}} value={a} onChange={e=>setA(e.target.value)}>
+          <option value="">Location…</option>{locs.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select>
+        <span>&harr;</span>
+        <select className="form-select form-select-sm" style={{width:200}} value={b} onChange={e=>setB(e.target.value)}>
+          <option value="">Location…</option>{locs.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select>
+        <input type="number" min="0" className="form-control form-control-sm" style={{width:90}} placeholder="inches" value={d} onChange={e=>setD(e.target.value)}/>
+        <button type="button" className="btn btn-sm btn-outline-primary" onClick={add}>Add distance</button>
+      </div>
+      {error&&<div className="text-danger mt-1" style={{fontSize:11}}>{error}</div>}
+    </div></div>
+  );
+}
+
+export default function SiteLayout({racks, layout, bridges, setBridges, locations, siteName, setLocationLinks}) {
   const canvasRef = useRef(null);
   const [canvasWidth, setCanvasWidth] = useState(900);
   const [addingBridge, setAddingBridge] = useState(false);
@@ -99,7 +151,7 @@ export default function SiteLayout({racks, layout, bridges, setBridges, location
       g.rows.forEach(row => {
         bandList.push({ ...row, bandY: y, aisleY: y+ROW_H, color: rowColor(counter) });
         counter++;
-        y += ROW_H + AISLE_H;
+        y += ROW_H + aislePx(row);
       });
     });
     return {
@@ -138,16 +190,21 @@ export default function SiteLayout({racks, layout, bridges, setBridges, location
     setBridges((bridges||[]).filter(b=>b.id!==id));
   },[bridges,setBridges]);
 
-  const contentW = Math.max(0, ...positionedRacks.map(r=>r.xPx+r.wPx), ...crossBridges.map(b=>inToPx(b.x||0))) + 80;
+  const contentW = Math.max(0, ...positionedRacks.map(r=>r.xPx+r.wPx), ...crossBridges.map(b=>inToPx(Math.max(b.x||0,xBOf(b))))) + 80;
   const svgW = Math.max(canvasWidth, 600, contentW);
   const svgH = Math.max(totalH, 120);
 
+  const distances = setLocationLinks ? (
+    <LocationDistances locations={locations} links={layout.locationLinks||[]} setLinks={setLocationLinks}/>
+  ) : null;
+
   if (rows.length===0) {
     return (
+      <div>{distances}
       <div className="alert alert-info py-3" style={{fontSize:13}}>
         No location in {siteName||"this site"} has a saved floor plan yet. Open a specific location's
-        Floor plan tab and use "Auto-layout from NetBox" (or arrange racks manually) so it shows up here.
-      </div>
+        Floor plan tab and use "Add unplaced racks from NetBox" (or arrange racks manually) so it shows up here.
+      </div></div>
     );
   }
 
@@ -166,6 +223,8 @@ export default function SiteLayout({racks, layout, bridges, setBridges, location
         </div>
       )}
 
+      {distances}
+
       {(addingBridge||editBridge)&&(
         <CrossLocationBridgeForm rows={rows}
           bridge={editBridge?bridges.find(b=>b.id===editBridge):null}
@@ -178,7 +237,7 @@ export default function SiteLayout({racks, layout, bridges, setBridges, location
           {crossBridges.map(b=>(
             <div key={b.id} className={`badge ${b.pathType==="fiber"?"bg-success":"bg-warning text-dark"} d-flex align-items-center gap-1`} style={{fontSize:11,fontWeight:400}}>
               <span style={{cursor:"pointer"}} onClick={()=>setEditBridge(b.id)}>
-                {b.label||("Bridge @ "+b.x+'"')} ({b.lengthIn}") [{b.pathType==="fiber"?"Fiber":"Copper"}]
+                {b.label||("Bridge @ "+b.x+'"')} ({b.lengthIn}"{xBOf(b)!==(b.x||0)?`, x ${b.x}" to ${xBOf(b)}"`:""}) [{b.pathType==="fiber"?"Fiber":"Copper"}]
               </span>
               <button type="button" className="btn-close ms-1" style={{fontSize:8}} onClick={()=>deleteBridge(b.id)}/>
             </div>
@@ -201,7 +260,7 @@ export default function SiteLayout({racks, layout, bridges, setBridges, location
               <text x={8} y={band.bandY+15} style={{fontSize:11,fill:"#6c757d",fontWeight:500}}>{band.label}</text>
               <line x1={0} y1={band.bandY+TRAY_Y-4} x2={svgW} y2={band.bandY+TRAY_Y-4} stroke="#1D9E75" strokeWidth={1} strokeDasharray="4 4" opacity={0.5}/>
               <line x1={0} y1={band.bandY+TRAY_Y+4} x2={svgW} y2={band.bandY+TRAY_Y+4} stroke="#D85A30" strokeWidth={1} strokeDasharray="4 4" opacity={0.5}/>
-              {band.aisleY<totalH&&<rect x={0} y={band.aisleY} width={svgW} height={AISLE_H} fill="#f8f9fa" stroke="#dee2e6" strokeWidth={0.5}/>}
+              {band.aisleY<totalH&&<rect x={0} y={band.aisleY} width={svgW} height={aislePx(band)} fill="#f8f9fa" stroke="#dee2e6" strokeWidth={0.5}/>}
             </g>
           ))}
 
@@ -210,17 +269,17 @@ export default function SiteLayout({racks, layout, bridges, setBridges, location
             const bandB = rowBandMap[b.rowIdB];
             if (!bandA||!bandB) return null;
             const cross = isCrossLocationBridge(rows,b);
-            const xPx = inToPx(b.x);
+            const xPx = inToPx(b.x), xPxB = inToPx(xBOf(b));
             const isFiber = b.pathType==="fiber";
             const offset = isFiber?-4:4;
             const col = cross ? (isFiber?"#1D9E75":"#D85A30") : "#adb5bd";
             const y1 = bandA.bandY+TRAY_Y+offset, y2 = bandB.bandY+TRAY_Y+offset;
             return (
               <g key={b.id} style={{cursor:cross?"pointer":"default"}} onClick={cross?()=>setEditBridge(b.id):undefined}>
-                <line x1={xPx} y1={y1} x2={xPx} y2={y2} stroke={col} strokeWidth={2} strokeDasharray={cross?"6 3":"2 3"} opacity={cross?1:0.6}/>
+                <line x1={xPx} y1={y1} x2={xPxB} y2={y2} stroke={col} strokeWidth={2} strokeDasharray={cross?"6 3":"2 3"} opacity={cross?1:0.6}/>
                 <circle cx={xPx} cy={y1} r={4} fill={col}/>
-                <circle cx={xPx} cy={y2} r={4} fill={col}/>
-                <text x={xPx+6} y={(y1+y2)/2} style={{fontSize:10,fill:col,fontFamily:"monospace"}}>
+                <circle cx={xPxB} cy={y2} r={4} fill={col}/>
+                <text x={(xPx+xPxB)/2+6} y={(y1+y2)/2} style={{fontSize:10,fill:col,fontFamily:"monospace"}}>
                   {b.label||(b.x+'"')} {isFiber?"(F)":"(C)"}{!cross&&" · same location"}
                 </text>
               </g>

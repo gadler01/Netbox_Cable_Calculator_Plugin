@@ -286,8 +286,12 @@ def _load_scoped_layout(site_id, location_id, user=None):
 
 def _build_bridge_graph(bridges, rack_index=None):
     """
-    Edges are (neighbor, length_in, x, rows_crossed). Real floorplan bridges
-    have rows_crossed=None. If rack_index is given, consecutive rows within
+    Edges are (neighbor, length_in, x_in, rows_crossed, extra). Real
+    floorplan bridges have rows_crossed=None and extra = the x where the
+    cable leaves the bridge in the far row (the bridge's xB at the rowIdB
+    end, or x when it has none). Estimated edges have extra = the aisle
+    distance between the two rows (the first row's aisleAfter), or None to
+    use rows_crossed * the configured aisle width. If rack_index is given, consecutive rows within
     the same location are also linked by an estimated edge (x=None,
     rows_crossed=row_index gap) unless a real bridge already joins them, so
     a cable can cross a same-location aisle to reach a row that has a
@@ -305,33 +309,61 @@ def _build_bridge_graph(bridges, rack_index=None):
         raw_len = b.get('lengthIn')
         length = None if raw_len in (None, "") else float(raw_len or 0)
         x = float(b.get('x', 0) or 0)
-        graph.setdefault(row_a, []).append((row_b, length, x, None))
-        graph.setdefault(row_b, []).append((row_a, length, x, None))
+        raw_xb = b.get('xB')
+        x_b = x if raw_xb in (None, "") else float(raw_xb or 0)
+        graph.setdefault(row_a, []).append((row_b, length, x, None, x_b))
+        graph.setdefault(row_b, []).append((row_a, length, x_b, None, x))
         linked.add(frozenset((row_a, row_b)))
 
     rows_by_loc = {}
     for r in (rack_index or {}).values():
         if r.get("resolved") and r.get("row") is not None:
-            rows_by_loc.setdefault(r.get("location_id"), {})[r["row"]] = r["row_index"]
+            rows_by_loc.setdefault(r.get("location_id"), {})[r["row"]] = (r["row_index"], r.get("aisle_after"))
     for rows in rows_by_loc.values():
-        ordered = sorted(rows.items(), key=lambda kv: kv[1])
-        for (row_a, idx_a), (row_b, idx_b) in zip(ordered, ordered[1:]):
+        ordered = sorted(rows.items(), key=lambda kv: kv[1][0])
+        for (row_a, (idx_a, aisle_a)), (row_b, (idx_b, _)) in zip(ordered, ordered[1:]):
             if frozenset((row_a, row_b)) in linked:
                 continue
             gap = idx_b - idx_a
-            graph.setdefault(row_a, []).append((row_b, None, None, gap))
-            graph.setdefault(row_b, []).append((row_a, None, None, gap))
+            graph.setdefault(row_a, []).append((row_b, None, None, gap, aisle_a))
+            graph.setdefault(row_b, []).append((row_a, None, None, gap, aisle_a))
     # Equal-length routes go to the lowest-x bridge, as before.
     for edges in graph.values():
         edges.sort(key=lambda e: (e[3] is not None, e[2] if e[2] is not None else 0.0))
     return graph
 
 
+def _aisle_in(crossed, aisle, row_spacing):
+    """Aisle travel for an estimated crossing: the row's own aisleAfter when
+    the floor plan sets one, else rows crossed * the configured aisle width."""
+    return float(aisle) if aisle is not None else crossed * row_spacing
+
+
+def _location_links(site_id):
+    """Per-location-pair distances from the site-level file
+    (layout.locationLinks). Returns {frozenset((loc_a, loc_b)): inches}.
+    Used only for cables between two locations that no bridge route joins."""
+    if not site_id:
+        return {}
+    layout, _ = _load_layout_file(site_id, None)
+    out = {}
+    for link in (layout or {}).get('locationLinks', []) or []:
+        try:
+            a, b = int(link.get('locA')), int(link.get('locB'))
+            d = float(link.get('distanceIn'))
+        except (TypeError, ValueError):
+            continue
+        if a != b and d >= 0:
+            out[frozenset((a, b))] = d
+    return out
+
+
 def _bridge_path(graph, row_a, row_b, row_spacing=0.0, bridge_len=0.0):
     """
     Dijkstra shortest path. Real bridges weigh their lengthIn; estimated
-    same-location edges weigh rows_crossed * (row_spacing + bridge_len).
-    Returns a list of (length, x, rows_crossed) edges, or None.
+    same-location edges weigh the aisle (the row's aisleAfter, else
+    rows_crossed * row_spacing) plus rows_crossed * bridge_len.
+    Returns a list of (length, x_in, rows_crossed, extra) edges, or None.
     """
     if row_a not in graph or row_b not in graph:
         return None
@@ -346,15 +378,15 @@ def _bridge_path(graph, row_a, row_b, row_spacing=0.0, bridge_len=0.0):
         seen.add(node)
         if node == row_b:
             return path
-        for neighbor, length, x, crossed in graph.get(node, []):
+        for neighbor, length, x, crossed, extra in graph.get(node, []):
             if neighbor in seen:
                 continue
             if crossed is None:
                 weight = length if length is not None else bridge_len
             else:
-                weight = crossed * (row_spacing + bridge_len)
+                weight = _aisle_in(crossed, extra, row_spacing) + crossed * bridge_len
             counter += 1
-            heapq.heappush(heap, (dist + weight, counter, neighbor, path + [(length, x, crossed)]))
+            heapq.heappush(heap, (dist + weight, counter, neighbor, path + [(length, x, crossed, extra)]))
     return None
 
 
@@ -375,6 +407,12 @@ def _build_rack_index(cfg, site_id=None, location_id=None, user=None):
     if site_id:
         rows, rack_positions, bridges = _load_scoped_layout(site_id, location_id, user)
     row_index_by_id = {row_def.get('id'): idx for idx, row_def in enumerate(rows)}
+    aisle_by_id = {}
+    for row_def in rows:
+        try:
+            aisle_by_id[row_def.get('id')] = float(row_def['aisleAfter'])
+        except (KeyError, TypeError, ValueError):
+            aisle_by_id[row_def.get('id')] = None
 
     rack_list = []
     unresolved = []  # racks with no floorplan entry — row comes from name-guessing
@@ -413,6 +451,7 @@ def _build_rack_index(cfg, site_id=None, location_id=None, user=None):
             "location_id": rack.location_id,
             "location_name": rack.location.name if rack.location else "",
             "center_offset": center_offset, "row_index": row_index,
+            "aisle_after": aisle_by_id.get(row) if from_plan else None,
             "position_estimated": False,
         }
         rack_list.append(entry)
@@ -482,7 +521,7 @@ def _build_site_tree(user):
 
 # ── cable length calculator ───────────────────────────────────────────────────
 
-def _calc_length(src, dst, rack_index, cfg, bridge_graphs=None):
+def _calc_length(src, dst, rack_index, cfg, bridge_graphs=None, location_links=None):
     row_spacing = float(cfg.get("aisle_width", 60))
     rack_depth  = float(cfg.get("rack_depth", 48))
     port_depth  = float(cfg.get("port_depth", 4))
@@ -567,24 +606,36 @@ def _calc_length(src, dst, rack_index, cfg, bridge_graphs=None):
         cur_x = float(src_rack.get("center_offset", 0))
         horiz = row_travel = bridge_total = 0.0
         real = estimated = False
-        for length, x, crossed in path:
+        for length, x, crossed, extra in path:
             if crossed is None:
+                # Enter the bridge at its x in this row, leave at its x in
+                # the far row (extra).
                 horiz += abs(x - cur_x)
-                cur_x = x
+                cur_x = extra
                 bridge_total += length if length is not None else bridge_len
                 real = True
             else:
-                row_travel += crossed * row_spacing
+                row_travel += _aisle_in(crossed, extra, row_spacing)
                 bridge_total += crossed * bridge_len
                 estimated = True
         horiz += abs(float(dst_rack.get("center_offset", 0)) - cur_x)
         bridge_source = ("floorplan+estimated" if estimated else "floorplan") if real else "estimated"
     else:
-        horiz = abs(float(dst_rack.get("center_offset", 0)) - float(src_rack.get("center_offset", 0)))
-        rows_crossed = abs(src_rack.get("row_index", 0) - dst_rack.get("row_index", 0))
-        row_travel   = rows_crossed * row_spacing if cross_aisle else 0
-        bridge_total = rows_crossed * bridge_len  if cross_aisle else 0
-        bridge_source = "estimated" if cross_aisle else "n/a"
+        loc_a, loc_b = src_rack.get("location_id"), dst_rack.get("location_id")
+        link = (location_links or {}).get(frozenset((loc_a, loc_b))) \
+            if (cross_aisle and loc_a and loc_b and loc_a != loc_b) else None
+        if link is not None:
+            # No bridge route between the two locations: use the distance
+            # set for that pair of locations as the whole run between racks.
+            horiz = row_travel = 0.0
+            bridge_total = link
+            bridge_source = "location distance"
+        else:
+            horiz = abs(float(dst_rack.get("center_offset", 0)) - float(src_rack.get("center_offset", 0)))
+            rows_crossed = abs(src_rack.get("row_index", 0) - dst_rack.get("row_index", 0))
+            row_travel   = rows_crossed * row_spacing if cross_aisle else 0
+            bridge_total = rows_crossed * bridge_len  if cross_aisle else 0
+            bridge_source = "estimated" if cross_aisle else "n/a"
 
     raw_in = src_v + dst_v + horiz + row_travel + bridge_total + src_pe + dst_pe
     raw_ft = raw_in / 12
@@ -613,7 +664,7 @@ def _calc_length(src, dst, rack_index, cfg, bridge_graphs=None):
         # Crosses rows but no floorplan route (bridges of this cable's type,
         # or same-location aisles) connects them, so the length is a rough
         # estimate that leaves out any real bridge run.
-        "missing_bridge": bool(cross_aisle and not path),
+        "missing_bridge": bool(cross_aisle and not path and bridge_source != "location distance"),
         "breakdown": {
             "src_vertical": round(src_v, 2), "dst_vertical": round(dst_v, 2),
             "horizontal": round(horiz, 2), "row_travel": round(row_travel, 2),
@@ -672,6 +723,7 @@ def _build_cable_bom(cfg, site_id=None, location_id=None):
         kind: _build_bridge_graph([b for b in bridges if not b.get("pathType") or b.get("pathType") == kind], rack_index)
         for kind in ("fiber", "copper")
     }
+    location_links = _location_links(site_id)
 
     from django.db.models import Q
     dev_qs = Device.objects.filter(rack__isnull=False)
@@ -751,7 +803,7 @@ def _build_cable_bom(cfg, site_id=None, location_id=None):
             continue
         try:
             src_with_cable = {**src_info, "cable_type": cable.type or ""}
-            result = _calc_length(src_with_cable, dst_info, rack_index, cfg, bridge_graphs)
+            result = _calc_length(src_with_cable, dst_info, rack_index, cfg, bridge_graphs, location_links)
         except Exception as e:
             result = {
                 "raw_ft": 0, "with_slack": 0, "stock": 0, "unit": "ft", "stock_ft": 0,
@@ -911,7 +963,11 @@ class LayoutApiView(LoginRequiredMixin, View):
 
         try:
             rows, rack_positions, bridges = _load_scoped_layout(site_id, location_id, request.user)
-            return JsonResponse({"layout": {"rows": rows, "rackPositions": rack_positions}, "bridges": bridges})
+            layout = {"rows": rows, "rackPositions": rack_positions}
+            if not location_id:
+                site_layout, _ = _load_layout_file(site_id, None)
+                layout["locationLinks"] = (site_layout or {}).get("locationLinks", [])
+            return JsonResponse({"layout": layout, "bridges": bridges})
         except Exception as e:
             return JsonResponse({"error": str(e)}, status=500)
 

@@ -29,7 +29,8 @@ export async function loadFromServer(siteId, locationId) {
     const url = "/plugins/cable-calc/layout/?" + params;
     const res = await fetch(url);
     const data = await res.json();
-    if (data.layout && data.layout.rows && data.layout.rows.length > 0) {
+    if (data.layout && ((data.layout.rows && data.layout.rows.length > 0) ||
+                        (data.layout.locationLinks && data.layout.locationLinks.length > 0))) {
       return { layout: data.layout, bridges: data.bridges || [] };
     }
     return null;
@@ -198,11 +199,12 @@ export function routeCable(src, dst, layout, bridges, racks, opts) {
   (racks || []).forEach(r => { rackById[r.id] = r; });
   const rackInfo = ep => {
     const pos = positions[ep.rackId];
-    if (pos && rowIdx[pos.rowId] !== undefined)
-      return { row: pos.rowId, rowIndex: rowIdx[pos.rowId], x: Number(pos.x) || 0 };
     const r = rackById[ep.rackId];
+    const loc = r ? (r.location_id ?? null) : null;
+    if (pos && rowIdx[pos.rowId] !== undefined)
+      return { row: pos.rowId, rowIndex: rowIdx[pos.rowId], x: Number(pos.x) || 0, loc };
     return { row: (r ? r.row : ep.row) ?? null, rowIndex: (r ? r.row_index : ep.rowIndex) ?? 0,
-             x: Number(r ? r.center_offset : ep.rackCenterOffset) || 0 };
+             x: Number(r ? r.center_offset : ep.rackCenterOffset) || 0, loc };
   };
   const a = rackInfo(src), b = rackInfo(dst);
   const crossAisle = a.row !== b.row;
@@ -218,11 +220,18 @@ export function routeCable(src, dst, layout, bridges, racks, opts) {
     const raw = br.lengthIn;
     const length = (raw === undefined || raw === null || raw === "") ? null : (parseFloat(raw) || 0);
     const x = parseFloat(br.x) || 0;
+    const xB = (br.xB === undefined || br.xB === null || br.xB === "") ? x : (parseFloat(br.xB) || 0);
     const label = br.label || ("Bridge @ " + x + '"');
-    addEdge(ra, { to: rb, length, x, crossed: null, label });
-    addEdge(rb, { to: ra, length, x, crossed: null, label });
+    // x is where the cable enters the bridge in this row, extra where it leaves in the far row.
+    addEdge(ra, { to: rb, length, x, crossed: null, extra: xB, label });
+    addEdge(rb, { to: ra, length, x: xB, crossed: null, extra: x, label });
     linked.add(key2(ra, rb));
   });
+  // Each row's own aisle distance to the next row (aisleAfter), like
+  // aisle_after in _build_rack_index; null means use rowSpacing.
+  const aisleOf = {};
+  rows.forEach(r => { const v = parseFloat(r.aisleAfter); aisleOf[r.id] = Number.isFinite(v) ? v : null; });
+  const aisleIn = (crossed, aisle) => aisle !== null && aisle !== undefined ? aisle : crossed * rowSpacing;
   const rowsByLoc = {};
   (racks || []).forEach(r => {
     const pos = positions[r.id];
@@ -235,8 +244,9 @@ export function routeCable(src, dst, layout, bridges, racks, opts) {
     for (let i = 0; i + 1 < ordered.length; i++) {
       const [ra, ia] = ordered[i], [rb, ib] = ordered[i + 1];
       if (linked.has(key2(ra, rb))) continue;
-      addEdge(ra, { to: rb, length: null, x: null, crossed: ib - ia });
-      addEdge(rb, { to: ra, length: null, x: null, crossed: ib - ia });
+      const aisle = aisleOf[ra] ?? null;
+      addEdge(ra, { to: rb, length: null, x: null, crossed: ib - ia, extra: aisle });
+      addEdge(rb, { to: ra, length: null, x: null, crossed: ib - ia, extra: aisle });
     }
   });
   // Equal-length routes go to the lowest-x bridge (stable sort, like Python).
@@ -259,7 +269,7 @@ export function routeCable(src, dst, layout, bridges, racks, opts) {
       if (cur.node === b.row) { pathEdges = cur.path; break; }
       (graph[cur.node] || []).forEach(e => {
         if (seen.has(e.to)) return;
-        const w = e.crossed === null ? (e.length ?? bridgeLen) : e.crossed * (rowSpacing + bridgeLen);
+        const w = e.crossed === null ? (e.length ?? bridgeLen) : aisleIn(e.crossed, e.extra) + e.crossed * bridgeLen;
         counter += 1;
         heap.push({ dist: cur.dist + w, n: counter, node: e.to, path: cur.path.concat([e]) });
       });
@@ -275,11 +285,11 @@ export function routeCable(src, dst, layout, bridges, racks, opts) {
         const h = Math.abs(e.x - curX), len = e.length ?? bridgeLen;
         path.push({ type: "horiz", dist: h }, { type: "bridge", dist: len, label: e.label });
         bridgesUsed.push(e.label);
-        horizIn += h; curX = e.x; bridgeIn += len; real = true;
+        horizIn += h; curX = e.extra; bridgeIn += len; real = true;
       } else {
-        const d = e.crossed * (rowSpacing + bridgeLen);
+        const ai = aisleIn(e.crossed, e.extra), d = ai + e.crossed * bridgeLen;
         path.push({ type: "aisle", dist: d, label: e.crossed === 1 ? "Aisle (est.)" : `${e.crossed} aisles (est.)` });
-        rowTravelIn += e.crossed * rowSpacing; bridgeIn += e.crossed * bridgeLen; estimated = true;
+        rowTravelIn += ai; bridgeIn += e.crossed * bridgeLen; estimated = true;
       }
     });
     const h = Math.abs(b.x - curX);
@@ -287,6 +297,21 @@ export function routeCable(src, dst, layout, bridges, racks, opts) {
     horizIn += h;
     source = real ? (estimated ? "floorplan+estimated" : "floorplan") : "estimated";
   } else {
+    // No bridge route: between two locations, use the distance set for
+    // that pair (layout.locationLinks) as the whole run, like the server.
+    const la = a.loc, lb = b.loc;
+    const link = (crossAisle && la != null && lb != null && String(la) !== String(lb))
+      ? ((layout && layout.locationLinks) || []).find(l =>
+          (String(l.locA) === String(la) && String(l.locB) === String(lb)) ||
+          (String(l.locA) === String(lb) && String(l.locB) === String(la)))
+      : null;
+    const linkIn = link ? parseFloat(link.distanceIn) : NaN;
+    if (link && Number.isFinite(linkIn) && linkIn >= 0) {
+      bridgeIn = linkIn; source = "location distance";
+      path.push({ type: "bridge", dist: linkIn, label: "Distance between locations" });
+      return { horizIn: 0, rowTravelIn: 0, bridgeIn, crossAisle, source, bridgesUsed,
+               missingBridge: false, path };
+    }
     horizIn = Math.abs(b.x - a.x);
     if (crossAisle) {
       const crossed = Math.abs(a.rowIndex - b.rowIndex);

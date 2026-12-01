@@ -75,6 +75,13 @@ const check = (name, ok, detail = "") => {
   const headers = await page.$$eval("#cable-calc-root svg rect[fill='#343a40'] + text", els => els.map(e => e.textContent));
   check("site view shows both suites", headers.includes("Palantir-Suite 14") && headers.includes("Palantir-Suite 15"), headers.join(", "));
   check("site view has no empty Site-level group", !headers.includes("Site-level"));
+  // Looked at only; "Add distance" is never clicked, since it saves.
+  const dist = await page.evaluate(() => {
+    const root = document.querySelector("#cable-calc-root");
+    return { panel: root.textContent.includes("Distances between locations"),
+             add: [...root.querySelectorAll("button")].some(b => b.textContent.trim() === "Add distance") };
+  });
+  check("site view has the 'Distances between locations' panel", dist.panel && dist.add, JSON.stringify(dist));
   await shot("1-site-floorplan");
 
   // 3. Switching location reloads that location's floor plan
@@ -96,11 +103,14 @@ const check = (name, ok, detail = "") => {
       oldAuto: btns.some(b => b.textContent.includes("Auto-layout")),
       up: btns.filter(b => b.title === "Move row up").map(b => b.disabled),
       down: btns.filter(b => b.title === "Move row down").map(b => b.disabled),
+      gaps: [...root.querySelectorAll("span")].filter(e => e.textContent === "gap to next row:")
+        .map(e => e.nextElementSibling && e.nextElementSibling.value),
     };
   });
   check("floor plan has row up/down buttons (first up and last down disabled)",
         ctl.up.length === 4 && ctl.down.length === 4 && ctl.up[0] && !ctl.up[1] && ctl.down[3] && !ctl.down[2],
         `up ${JSON.stringify(ctl.up)} down ${JSON.stringify(ctl.down)}`);
+  check("each row has a 'gap to next row' distance", ctl.gaps.length === 4 && ctl.gaps.every(v => Number(v) > 0), JSON.stringify(ctl.gaps));
   check("floor plan has the safe 'Add unplaced racks' button, not the old Auto-layout", ctl.add && !ctl.oldAuto, JSON.stringify(ctl));
   // A click without moving selects a rack (nothing is saved); "Remove" is never clicked.
   const rackG = page.locator("#cable-calc-root svg g", { hasText: "014.001.003" }).first();
