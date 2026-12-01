@@ -152,6 +152,24 @@ def _rack_depth_in(rack, cfg):
 TRAY_POSITION = {"front": 0.0, "middle": 0.5, "rear": 1.0}
 
 
+def _mounted_device(dev):
+    """
+    The device that actually sits in the rack: `dev` itself, or for a child
+    device in a device bay (e.g. a 0U fiber cassette in a panel chassis),
+    the parent it's installed in, walking up nested bays. NetBox gives
+    child devices no RU or face of their own; they take the parent's.
+    """
+    seen = set()
+    cur = dev
+    while cur.position is None and cur.pk not in seen:
+        seen.add(cur.pk)
+        bay = getattr(cur, "parent_bay", None)
+        if bay is None:
+            break
+        cur = bay.device
+    return cur
+
+
 def _cable_side(dev, cfg):
     """
     Which side of the rack a device's cables are on: (side, face_assumed).
@@ -161,7 +179,8 @@ def _cable_side(dev, cfg):
     with no face set counts as front-mounted (face_assumed=True).
     """
     cfg = cfg or {}
-    face = dev.face or "front"
+    mounted = _mounted_device(dev)  # a child device uses its parent's face
+    face = mounted.face or "front"
     role = dev.role.slug if getattr(dev, "role", None) else ""
     # Config keys can be present but None (views copy a fixed key list).
     if role in (cfg.get("mount_side_roles") or ["patch-panel"]) or role in (cfg.get("front_exit_roles") or []):
@@ -171,7 +190,7 @@ def _cable_side(dev, cfg):
     else:
         exit_side = cfg.get("default_exit_face") or "rear"
     side = face if exit_side == "front" else ("rear" if face == "front" else "front")
-    return side, not dev.face
+    return side, not mounted.face
 
 
 def _default_tray(cfg, is_fiber):
@@ -568,7 +587,7 @@ def _build_device_data(cfg=None, site_id=None, location_id=None, user=None):
         result.append({
             "id": dev.pk, "name": dev.name or f"device-{dev.pk}",
             "rack_id": dev.rack_id, "rack_name": dev.rack.name if dev.rack else "",
-            "position": dev.position or 1, "face": dev.face or "front",
+            "position": _mounted_device(dev).position or 1, "face": _mounted_device(dev).face or "front",
             "cable_side": side, "face_assumed": assumed,
             "role": role_slug,
             "iface_type": iface.type if iface else "1000base-t",
@@ -775,7 +794,7 @@ def _endpoint_info_from_obj(obj, cfg=None):
         "device_name": dev.name or f"device-{dev.pk}",
         "rack_id":     dev.rack_id,
         "rack_name":   dev.rack.name if dev.rack else "",
-        "ru":          float(dev.position or 1),
+        "ru":          float(_mounted_device(dev).position or 1),
         "rackU":       float(dev.rack.u_height) if dev.rack else 42.0,
         "face":        exit_face,
         "face_assumed": face_assumed,
