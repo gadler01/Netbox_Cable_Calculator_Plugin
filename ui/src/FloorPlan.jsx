@@ -65,7 +65,34 @@ function BridgeForm({rows, bridge, onSave, onCancel}) {
   );
 }
 
-export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBridges,aisleWidth}) {
+// Where this location's fiber tray and ladder rack run over the cabinets,
+// front to back. Saved in the floor plan (layout.trayPositions); the BOM
+// and Calculator use it for the run from each cable's side to the tray.
+function TrayPositions({value, defaults, onChange}) {
+  const tp = value||{};
+  const kinds = [["copper","Ladder rack (copper)","#D85A30"],["fiber","Fiber tray","#1D9E75"]];
+  return (
+    <div className="d-flex gap-4 align-items-center flex-wrap mb-2 p-2 border rounded" style={{fontSize:12}}>
+      <span className="fw-semibold">Overhead paths run over the cabinets':</span>
+      {kinds.map(([k,label,col])=>(
+        <div key={k} className="d-flex align-items-center gap-2">
+          <span style={{color:col,fontWeight:600}}>{label}</span>
+          <div className="btn-group btn-group-sm" role="group" aria-label={label}>
+            {["front","middle","rear"].map(pos=>(
+              <button key={pos} type="button" title={`${label} over the ${pos} of the cabinets`}
+                className={`btn ${tp[k]===pos?"btn-primary":"btn-outline-secondary"}`}
+                style={{fontSize:12,padding:"1px 10px"}}
+                onClick={()=>onChange({...tp,[k]:pos})}>{pos[0].toUpperCase()+pos.slice(1)}</button>
+            ))}
+          </div>
+          {!tp[k]&&<span className="text-muted" style={{fontSize:11}}>not set, using {defaults[k]}</span>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBridges,aisleWidth,trayDefaults}) {
   const aw = Number(aisleWidth) || 60; // configured aisle width: default gap for rows with none set
   const canvasRef = useRef(null);
   const dragging = useRef(null);
@@ -254,6 +281,9 @@ export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBrid
         <button className="btn btn-outline-primary btn-sm" onClick={()=>{setAddingBridge(true);setEditBridge(null);}}>+ Add bridge</button>
         <span className="text-muted ms-2" style={{fontSize:12}}>Drag racks to move them; click a rack to select it. Racks snap flush to their neighbours; leave a gap where there's a pillar. Grid: {GRID}" snap.</span>
       </div>
+
+      <TrayPositions value={layout.trayPositions} defaults={trayDefaults||{fiber:"middle",copper:"middle"}}
+        onChange={tp=>setLayout(prev=>{const next={...prev,trayPositions:tp}; onSave(next); return next;})}/>
 
       {(addingBridge||editBridge)&&(
         <BridgeForm rows={layout.rows}

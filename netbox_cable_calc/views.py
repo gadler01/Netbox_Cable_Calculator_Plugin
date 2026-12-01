@@ -174,9 +174,29 @@ def _cable_side(dev, cfg):
     return side, not dev.face
 
 
-def _depth_to_tray(side, depth_in, cfg):
-    """Front-to-back run from the cable's side of the rack to the tray."""
-    tray = TRAY_POSITION.get(cfg.get("tray_position") or "middle", 0.5)
+def _default_tray(cfg, is_fiber):
+    """Plugin default for where the fiber tray / ladder rack runs over a
+    cabinet: fiber_tray_position / copper_tray_position, else
+    tray_position, else middle."""
+    key = "fiber_tray_position" if is_fiber else "copper_tray_position"
+    pos = cfg.get(key) or cfg.get("tray_position") or "middle"
+    return pos if pos in TRAY_POSITION else "middle"
+
+
+def _location_trays(site_id, location_id):
+    """Tray positions saved in a location's floor plan file
+    (layout.trayPositions = {"fiber": ..., "copper": ...}); only valid ones."""
+    if not site_id or not location_id:
+        return {}
+    layout, _ = _load_layout_file(site_id, location_id)
+    tp = (layout or {}).get("trayPositions") or {}
+    return {k: v for k, v in tp.items() if k in ("fiber", "copper") and v in TRAY_POSITION}
+
+
+def _depth_to_tray(side, depth_in, position):
+    """Front-to-back run from the cable's side of the rack to the tray at
+    `position` (front / middle / rear)."""
+    tray = TRAY_POSITION.get(position, 0.5)
     return abs((1.0 if side == "rear" else 0.0) - tray) * depth_in
 
 
@@ -455,6 +475,8 @@ def _build_rack_index(cfg, site_id=None, location_id=None, user=None):
         except (KeyError, TypeError, ValueError):
             aisle_by_id[row_def.get('id')] = None
 
+    trays_by_loc = {}  # location_id -> saved tray positions
+
     rack_list = []
     unresolved = []  # racks with no floorplan entry — row comes from name-guessing
     for rack in qs:
@@ -486,6 +508,8 @@ def _build_rack_index(cfg, site_id=None, location_id=None, user=None):
             "id": rack.pk, "name": rack.name,
             "u_height": rack.u_height, "width_in": width_in,
             "depth_in": round(_rack_depth_in(rack, cfg), 2),
+            # Saved per location (None = plugin default), see _location_trays.
+            "tray_fiber": None, "tray_copper": None,
             "row": row, "pos": pos,
             "resolved": from_plan,
             "site_id": rack.site_id,
@@ -496,6 +520,10 @@ def _build_rack_index(cfg, site_id=None, location_id=None, user=None):
             "aisle_after": aisle_by_id.get(row) if from_plan else None,
             "position_estimated": False,
         }
+        if rack.location_id not in trays_by_loc:
+            trays_by_loc[rack.location_id] = _location_trays(rack.site_id, rack.location_id)
+        entry["tray_fiber"] = trays_by_loc[rack.location_id].get("fiber")
+        entry["tray_copper"] = trays_by_loc[rack.location_id].get("copper")
         rack_list.append(entry)
         if not from_plan:
             unresolved.append(entry)
@@ -634,8 +662,13 @@ def _calc_length(src, dst, rack_index, cfg, bridge_graphs=None, location_links=N
     dst_pe = port_depth;  dst_v = ru_from_top(dst["ru"], dst_rack_u) + overhead
     # Front-to-back from the cable's side of each rack to the tray
     # (tray_position: over the middle by default, so half the depth).
-    src_d = _depth_to_tray(src.get("face"), float(src_rack.get("depth_in", rack_depth)), cfg)
-    dst_d = _depth_to_tray(dst.get("face"), float(dst_rack.get("depth_in", rack_depth)), cfg)
+    # Each location sets where its fiber tray and ladder rack run (front /
+    # middle / rear of the cabinets); else the plugin default.
+    tray_key = "tray_fiber" if is_fiber else "tray_copper"
+    src_tray = src_rack.get(tray_key) or _default_tray(cfg, is_fiber)
+    dst_tray = dst_rack.get(tray_key) or _default_tray(cfg, is_fiber)
+    src_d = _depth_to_tray(src.get("face"), float(src_rack.get("depth_in", rack_depth)), src_tray)
+    dst_d = _depth_to_tray(dst.get("face"), float(dst_rack.get("depth_in", rack_depth)), dst_tray)
 
     cross_aisle = src_rack.get("row") != dst_rack.get("row")
     # Fiber cables only use fiber bridges and copper only copper (bridges
@@ -714,6 +747,7 @@ def _calc_length(src, dst, rack_index, cfg, bridge_graphs=None, location_links=N
         "breakdown": {
             "src_vertical": round(src_v, 2), "dst_vertical": round(dst_v, 2),
             "src_depth": round(src_d, 2), "dst_depth": round(dst_d, 2),
+            "src_tray": src_tray, "dst_tray": dst_tray,
             "horizontal": round(horiz, 2), "row_travel": round(row_travel, 2),
             "bridge": round(bridge_total, 2), "port_depth": round(src_pe + dst_pe, 2),
             "bridge_source": bridge_source,
@@ -955,7 +989,7 @@ class CalculatorView(LoginRequiredMixin, View):
             "copper_overhead", "copper_bridge_length",
             "aisle_width", "rack_depth", "port_depth", "default_slack_pct",
             "front_exit_roles", "rear_exit_roles", "default_exit_face",
-            "mount_side_roles", "tray_position",
+            "mount_side_roles", "tray_position", "fiber_tray_position", "copper_tray_position",
         ]}
 
         user = request.user
@@ -1046,7 +1080,7 @@ class BomApiView(LoginRequiredMixin, View):
             "copper_overhead", "copper_bridge_length",
             "aisle_width", "rack_depth", "port_depth", "default_slack_pct",
             "front_exit_roles", "rear_exit_roles", "default_exit_face",
-            "mount_side_roles", "tray_position",
+            "mount_side_roles", "tray_position", "fiber_tray_position", "copper_tray_position",
         ]}
         
         site_id     = request.GET.get("site_id") or None
@@ -1166,7 +1200,7 @@ class DevicesApiView(LoginRequiredMixin, View):
         plugin_cfg = settings.PLUGINS_CONFIG.get("netbox_cable_calc", {})
         cfg = {k: plugin_cfg.get(k) for k in [
             "front_exit_roles", "rear_exit_roles", "default_exit_face",
-            "mount_side_roles", "tray_position",
+            "mount_side_roles", "tray_position", "fiber_tray_position", "copper_tray_position",
         ]}
 
         site_id = request.GET.get("site_id") or None

@@ -84,7 +84,8 @@ const depthToTray = (side,depthIn,trayPosition) =>
 
 function calcSegment(src,dst,infra,ifaceKey,layout,bridges,racks) {
   const {rackDepth,portDepth,slack} = infra;
-  const depthOf = id => { const r=(racks||[]).find(x=>x.id===id); return Number(r&&r.depth_in)||rackDepth; };
+  const rackOf = id => (racks||[]).find(x=>x.id===id);
+  const depthOf = id => { const r=rackOf(id); return Number(r&&r.depth_in)||rackDepth; };
   const iface  = IFACE_TYPES[ifaceKey]??IFACE_TYPES["1000base-t"];
   const media  = MEDIA[iface.media]??MEDIA.cat6;
   const overhead = overheadFor(iface.media,infra);
@@ -110,9 +111,13 @@ function calcSegment(src,dst,infra,ifaceKey,layout,bridges,racks) {
   // Front and rear exits both run straight up to the rack top, then to the tray.
   const srcPE=portDepth, srcV=ruFromTop(src.ru,src.rackU)+overhead;
   const dstPE=portDepth, dstV=ruFromTop(dst.ru,dst.rackU)+overhead;
-  // Each end crosses from its side of the rack to the tray (over the middle by default).
-  const srcD=depthToTray(src.face,depthOf(src.rackId),infra.trayPosition);
-  const dstD=depthToTray(dst.face,depthOf(dst.rackId),infra.trayPosition);
+  // Each end crosses from its side of the rack to the tray. Each location
+  // sets where its fiber tray / ladder rack runs; else the default.
+  const isFiber = pathType(iface.media)==="fiber";
+  const trayOf = id => { const r=rackOf(id); return (r&&r[isFiber?"tray_fiber":"tray_copper"])||(isFiber?infra.fiberTrayPosition:infra.copperTrayPosition); };
+  const srcTray=trayOf(src.rackId), dstTray=trayOf(dst.rackId);
+  const srcD=depthToTray(src.face,depthOf(src.rackId),srcTray);
+  const dstD=depthToTray(dst.face,depthOf(dst.rackId),dstTray);
 
   // Same routing as the server BOM (routeCable in floorplan.js mirrors views.py).
   const cablePathType = pathType(iface.media);
@@ -128,7 +133,7 @@ function calcSegment(src,dst,infra,ifaceKey,layout,bridges,racks) {
   const rec=stdLen(withSlack,iface.media);
   const unit=displayUnit(iface.media);
   const calcDisplay=toDisplay(withSlack,iface.media);
-  return {srcV,dstV,srcD,dstD,horizIn,rowTravelIn,bridgeIn,portDepthTot,rawIn,rawFt,withSlack,rec,unit,calcDisplay,
+  return {srcV,dstV,srcD,dstD,srcTray,dstTray,srcFace:src.face,dstFace:dst.face,horizIn,rowTravelIn,bridgeIn,portDepthTot,rawIn,rawFt,withSlack,rec,unit,calcDisplay,
           crossAisle,missingBridge,bridgesUsed,sameRack:false,route,iface,media};
 }
 
@@ -140,7 +145,8 @@ function infraFromCfg(cfg={}) {
     copperBridgeLength: cfg.copper_bridge_length??36,
     rowSpacing:         cfg.aisle_width??60,
     rackDepth:          cfg.rack_depth??48,
-    trayPosition:       cfg.tray_position??"middle",
+    fiberTrayPosition:  cfg.fiber_tray_position??cfg.tray_position??"middle",
+    copperTrayPosition: cfg.copper_tray_position??cfg.tray_position??"middle",
     portDepth:          cfg.port_depth??4,
     slack:              cfg.default_slack_pct??10,
   };
@@ -628,7 +634,15 @@ export default function App({racks=[],devices=[],cfg={},siteTree=[],selected={}}
   const addHop=()=>{const l=hops[hops.length-1];setHops([...hops,mkHop("New segment",l.ifaceType)]);};
   const delHop=id=>setHops(hops.filter(h=>h.id!==id));
 
-  const results    = hops.map(h=>calcSegment(h.src,h.dst,infra,h.ifaceType,layout,bridges,activeRacks));
+  // The open location's tray positions come from its floor plan, so a change
+  // there shows in the Calculator before the rack data is fetched again.
+  const calcRacks = useMemo(()=>{
+    const tp = pendingLocation && layout && layout.trayPositions;
+    if (!tp) return activeRacks;
+    return activeRacks.map(r=>String(r.location_id)===String(pendingLocation)
+      ? {...r, tray_fiber:tp.fiber||null, tray_copper:tp.copper||null} : r);
+  },[activeRacks,pendingLocation,layout]);
+  const results    = hops.map(h=>calcSegment(h.src,h.dst,infra,h.ifaceType,layout,bridges,calcRacks));
   const totalSlack = results.reduce((s,r)=>s+r.withSlack,0);
   const isHomeRun  = hops.length===1;
   const unresolved = filteredRacks.filter(r=>!r.resolved);
@@ -789,8 +803,8 @@ export default function App({racks=[],devices=[],cfg={},siteTree=[],selected={}}
                       {res.sameRack&&<div className="alert alert-info py-1 mb-2" style={{fontSize:11}}>Same rack — cable runs inside rack only.</div>}
                       <SegBar label={res.sameRack?"In-rack vertical":"Source vertical to tray"} inches={res.srcV} total={res.rawIn} col="#7F77DD"/>
                       {!res.sameRack&&<SegBar label="Dest vertical from tray" inches={res.dstV} total={res.rawIn} col="#1D9E75"/>}
-                      {!res.sameRack&&res.srcD>0&&<SegBar label="Source side to tray (front/rear)" inches={res.srcD} total={res.rawIn} col="#9B59B6"/>}
-                      {!res.sameRack&&res.dstD>0&&<SegBar label="Tray to dest side (front/rear)" inches={res.dstD} total={res.rawIn} col="#5D6D7E"/>}
+                      {!res.sameRack&&res.srcD>0&&<SegBar label={`Source ${res.srcFace||""} side to tray (tray over ${res.srcTray})`} inches={res.srcD} total={res.rawIn} col="#9B59B6"/>}
+                      {!res.sameRack&&res.dstD>0&&<SegBar label={`Tray (over ${res.dstTray}) to dest ${res.dstFace||""} side`} inches={res.dstD} total={res.rawIn} col="#5D6D7E"/>}
                       {!res.sameRack&&<SegBar label="Horizontal tray run"     inches={res.horizIn} total={res.rawIn} col="#378ADD"/>}
                       {res.rowTravelIn>0&&<SegBar label="Aisle crossings (est.)" inches={res.rowTravelIn} total={res.rawIn} col="#D85A30"/>}
                       {res.bridgeIn>0&&<SegBar label="Bridges"                inches={res.bridgeIn} total={res.rawIn} col="#BA7517"/>}
@@ -876,7 +890,8 @@ export default function App({racks=[],devices=[],cfg={},siteTree=[],selected={}}
                 setLocationLinks={setLocationLinksAndSave}/>
             : <FloorPlan racks={filteredRacks||[]} layout={layout||{rows:[],rackPositions:{}}}
                 setLayout={setLayout} onSave={setLayoutAndSave} bridges={bridges||[]} setBridges={setBridgesAndSave}
-                aisleWidth={cfg.aisle_width??60}/>}
+                aisleWidth={cfg.aisle_width??60}
+                trayDefaults={{fiber:cfg.fiber_tray_position??cfg.tray_position??"middle",copper:cfg.copper_tray_position??cfg.tray_position??"middle"}}/>}
         </div>
       )}
 
@@ -949,14 +964,16 @@ export default function App({racks=[],devices=[],cfg={},siteTree=[],selected={}}
                 </div>
               </div>
             ))}
-            <div className="row align-items-center mb-2">
-              <div className="col-5"><label className="form-label mb-0" style={{fontSize:13}}>Tray position<br/><small className="text-muted">Where the tray runs over each cabinet, front to back</small></label></div>
-              <div className="col-4">
-                <select className="form-select form-select-sm" style={{width:140}} value={infra.trayPosition} onChange={e=>si("trayPosition",e.target.value)}>
-                  <option value="front">Over the front</option><option value="middle">Over the middle</option><option value="rear">Over the rear</option>
-                </select>
+            {[["fiberTrayPosition","Default fiber tray position"],["copperTrayPosition","Default ladder rack position"]].map(([k,label])=>(
+              <div key={k} className="row align-items-center mb-2">
+                <div className="col-5"><label className="form-label mb-0" style={{fontSize:13}}>{label}<br/><small className="text-muted">For locations with no position set on their Floor plan tab</small></label></div>
+                <div className="col-4">
+                  <select className="form-select form-select-sm" style={{width:140}} value={infra[k]} onChange={e=>si(k,e.target.value)}>
+                    <option value="front">Over the front</option><option value="middle">Over the middle</option><option value="rear">Over the rear</option>
+                  </select>
+                </div>
               </div>
-            </div>
+            ))}
           </div>
         </div>
       )}

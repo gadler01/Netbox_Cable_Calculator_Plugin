@@ -103,6 +103,7 @@ const check = (name, ok, detail = "") => {
       oldAuto: btns.some(b => b.textContent.includes("Auto-layout")),
       up: btns.filter(b => b.title === "Move row up").map(b => b.disabled),
       down: btns.filter(b => b.title === "Move row down").map(b => b.disabled),
+      trays: btns.filter(b => / over the (front|middle|rear) of the cabinets$/.test(b.title)).length,
       gaps: [...root.querySelectorAll("span")].filter(e => e.textContent === "gap to next row:")
         .map(e => e.nextElementSibling && e.nextElementSibling.value),
     };
@@ -110,6 +111,7 @@ const check = (name, ok, detail = "") => {
   check("floor plan has row up/down buttons (first up and last down disabled)",
         ctl.up.length === 4 && ctl.down.length === 4 && ctl.up[0] && !ctl.up[1] && ctl.down[3] && !ctl.down[2],
         `up ${JSON.stringify(ctl.up)} down ${JSON.stringify(ctl.down)}`);
+  check("floor plan has ladder rack and fiber tray position selectors (front/middle/rear each)", ctl.trays === 6, `${ctl.trays} buttons`);
   check("each row has a 'gap to next row' distance", ctl.gaps.length === 4 && ctl.gaps.every(v => Number(v) > 0), JSON.stringify(ctl.gaps));
   check("floor plan has the safe 'Add unplaced racks' button, not the old Auto-layout", ctl.add && !ctl.oldAuto, JSON.stringify(ctl));
   // A click without moving selects a rack (nothing is saved); "Remove" is never clicked.
