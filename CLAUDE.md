@@ -174,7 +174,14 @@ Recent work, in order:
    - The browser Calculator does the same (`depthToTray`, `depthOf` in App.jsx), shows the two depth runs as bars, and has a Tray position setting on the Infrastructure tab.
    - Example: cable 16156 (Cat6, front panel in 014.001.001 to rear panel in 014.001.002) went from 74.25 in (7 ft stock) to 122.25 in, 10.19 ft raw, 11.21 ft with slack, 15 ft stock. Total stock for all sites went from 192,375 to 218,511 ft; site 105 from 39,167 to 44,927 ft. A few sites went down, because same-rack cables used to count a depth crossing from the role setting alone.
 
-**Status:** everything through item 25 (bundle `v=34`, CSS `v=3`) is deployed (`8317f65`), and `check.js` passes 33/33. Nothing is merged to `main` yet.
+26. Fiber tray and ladder rack position per location (2026-12-01, bundle `v=35`, `16ab146`):
+   - Each location's Floor plan tab has Front / Middle / Rear selectors for the ladder rack (copper) and the fiber tray, saved as `layout.trayPositions = {copper, fiber}` in that location's file (saving needs "change rack", and clears the BOM cache like any floor plan save).
+   - Rack data has `tray_fiber` / `tray_copper` from its location (`_location_trays`, None when not set). `_calc_length` uses the cable's path type and each end's own rack: `_depth_to_tray(side, depth, position)`, where front adds the depth for a rear-side cable, rear adds it for a front-side cable, and middle adds half either way. Unset falls back to `fiber_tray_position` / `copper_tray_position`, then `tray_position`, then middle (`_default_tray`). Breakdown has `src_tray` / `dst_tray`.
+   - The Calculator does the same per rack (`trayOf` in `calcSegment`). `calcRacks` overlays the open location's `layout.trayPositions`, so a change shows before the racks are fetched again. The Infrastructure tab has session-only defaults for each path type.
+   - Dry run: with nothing set, 0 cables changed. With Suite 14 copper front and fiber rear (in memory only), fiber cable 16144 (both ends front) went from 22.71 to 26.71 ft raw (10 m stock), and copper cable 16156 stayed at 10.19 ft (0 + 48 in instead of 24 + 24).
+   - `check.js` checks the 6 selector buttons (never clicks them).
+
+**Status:** everything through item 26 (bundle `v=35`, CSS `v=3`) is deployed (`16ab146`), and `check.js` passes 34/34. Nothing is merged to `main` yet.
 
 **Before merging to `main`:** nothing blocking is open; see Known issues for smaller items.
 
@@ -187,7 +194,7 @@ Data changes made outside git (live layout files):
 ## Known issues / next steps
 
 - **Devices with no RU position count as RU 1** (the bottom of the rack), so their climb is too long. 721 of site 105's 1,081 cables touch such patch panels (e.g. fiber cable 16144 has a 93 in climb at each end). Fill in their positions in NetBox.
-- **With the tray over the middle, the cable side only changes same-rack cables.** If the tray is really over the front or rear, set `tray_position` in PLUGINS_CONFIG.
+- **Racks that aren't in any location always use the default tray positions** (there's no site-level selector).
 - **Pillars aren't in the floor plans yet.** Every rack in sites 105 and 114 is flush against the next. Where a pillar sits between cabinets, drag them apart in the floor plan, or those cables come out a little short.
 - **Site 114's C2.02.28 may be in a different cage.** It shares a row with C4.02.29 and C4.02.30. If it isn't really next to them, its 55 cables are now too short. Move it, or give it its own row and a bridge.
 - **Racks with no outer width in NetBox count as 24 in.** 104 racks have no outer width. Fill it in where cabinets are wider, so spacing is right.
