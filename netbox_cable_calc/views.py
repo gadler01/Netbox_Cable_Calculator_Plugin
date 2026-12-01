@@ -139,6 +139,47 @@ def _rack_width_in(rack, cfg):
         return w * MM_TO_IN if rack.outer_unit == "mm" else w
     return default
 
+def _rack_depth_in(rack, cfg):
+    """Rack outer depth in inches from NetBox (mm or in), else the
+    configured rack_depth (48 in if unset)."""
+    if getattr(rack, "outer_depth", None):
+        d = float(rack.outer_depth)
+        return d * MM_TO_IN if rack.outer_unit == "mm" else d
+    return float(cfg.get("rack_depth") or 48)
+
+
+# Where the overhead tray sits over a cabinet, front (0) to rear (1).
+TRAY_POSITION = {"front": 0.0, "middle": 0.5, "rear": 1.0}
+
+
+def _cable_side(dev, cfg):
+    """
+    Which side of the rack a device's cables are on: (side, face_assumed).
+    Patch panels (mount_side_roles) and front-exit roles are cabled on the
+    side they're mounted on; every other role (servers, storage, ...) has
+    its ports on its back, so it's cabled on the opposite side. A device
+    with no face set counts as front-mounted (face_assumed=True).
+    """
+    cfg = cfg or {}
+    face = dev.face or "front"
+    role = dev.role.slug if getattr(dev, "role", None) else ""
+    # Config keys can be present but None (views copy a fixed key list).
+    if role in (cfg.get("mount_side_roles") or ["patch-panel"]) or role in (cfg.get("front_exit_roles") or []):
+        exit_side = "front"
+    elif role in (cfg.get("rear_exit_roles") or []):
+        exit_side = "rear"
+    else:
+        exit_side = cfg.get("default_exit_face") or "rear"
+    side = face if exit_side == "front" else ("rear" if face == "front" else "front")
+    return side, not dev.face
+
+
+def _depth_to_tray(side, depth_in, cfg):
+    """Front-to-back run from the cable's side of the rack to the tray."""
+    tray = TRAY_POSITION.get(cfg.get("tray_position") or "middle", 0.5)
+    return abs((1.0 if side == "rear" else 0.0) - tray) * depth_in
+
+
 def _parse_rack_name(name):
     """
     Guess (row, position) from a rack name: the last number is the position
@@ -444,6 +485,7 @@ def _build_rack_index(cfg, site_id=None, location_id=None, user=None):
         entry = {
             "id": rack.pk, "name": rack.name,
             "u_height": rack.u_height, "width_in": width_in,
+            "depth_in": round(_rack_depth_in(rack, cfg), 2),
             "row": row, "pos": pos,
             "resolved": from_plan,
             "site_id": rack.site_id,
@@ -494,12 +536,12 @@ def _build_device_data(cfg=None, site_id=None, location_id=None, user=None):
     for dev in qs:
         iface = Interface.objects.filter(device=dev).exclude(type="virtual").first()
         role_slug = dev.role.slug if dev.role else ""
-        front_exit = role_slug in cfg.get("front_exit_roles", []) if cfg else False
+        side, assumed = _cable_side(dev, cfg)
         result.append({
             "id": dev.pk, "name": dev.name or f"device-{dev.pk}",
             "rack_id": dev.rack_id, "rack_name": dev.rack.name if dev.rack else "",
-            "position": dev.position or 1, "face": dev.face or "rear",
-            "exit_face": "front" if front_exit else "rear",
+            "position": dev.position or 1, "face": dev.face or "front",
+            "cable_side": side, "face_assumed": assumed,
             "role": role_slug,
             "iface_type": iface.type if iface else "1000base-t",
         })
@@ -558,8 +600,8 @@ def _calc_length(src, dst, rack_index, cfg, bridge_graphs=None, location_links=N
             # Both front or both rear - minimal depth
             depth_component = port_depth + port_depth
         else:
-            # One front, one rear - traverse rack
-            depth_component = rack_depth + port_depth + port_depth
+            # One front, one rear - traverse this rack's depth
+            depth_component = float(src_rack.get("depth_in", rack_depth)) + port_depth + port_depth
         raw_in = vert + depth_component
         raw_ft = raw_in / 12
         iface_key  = src.get("iface_type", "")
@@ -590,6 +632,10 @@ def _calc_length(src, dst, rack_index, cfg, bridge_graphs=None, location_links=N
     # of the rack, then up to the overhead tray.
     src_pe = port_depth;  src_v = ru_from_top(src["ru"], src_rack_u) + overhead
     dst_pe = port_depth;  dst_v = ru_from_top(dst["ru"], dst_rack_u) + overhead
+    # Front-to-back from the cable's side of each rack to the tray
+    # (tray_position: over the middle by default, so half the depth).
+    src_d = _depth_to_tray(src.get("face"), float(src_rack.get("depth_in", rack_depth)), cfg)
+    dst_d = _depth_to_tray(dst.get("face"), float(dst_rack.get("depth_in", rack_depth)), cfg)
 
     cross_aisle = src_rack.get("row") != dst_rack.get("row")
     # Fiber cables only use fiber bridges and copper only copper (bridges
@@ -637,7 +683,7 @@ def _calc_length(src, dst, rack_index, cfg, bridge_graphs=None, location_links=N
             bridge_total = rows_crossed * bridge_len  if cross_aisle else 0
             bridge_source = "estimated" if cross_aisle else "n/a"
 
-    raw_in = src_v + dst_v + horiz + row_travel + bridge_total + src_pe + dst_pe
+    raw_in = src_v + dst_v + src_d + dst_d + horiz + row_travel + bridge_total + src_pe + dst_pe
     raw_ft = raw_in / 12
 
     iface_key  = src.get("iface_type", "")
@@ -667,6 +713,7 @@ def _calc_length(src, dst, rack_index, cfg, bridge_graphs=None, location_links=N
         "missing_bridge": bool(cross_aisle and not path and bridge_source != "location distance"),
         "breakdown": {
             "src_vertical": round(src_v, 2), "dst_vertical": round(dst_v, 2),
+            "src_depth": round(src_d, 2), "dst_depth": round(dst_d, 2),
             "horizontal": round(horiz, 2), "row_travel": round(row_travel, 2),
             "bridge": round(bridge_total, 2), "port_depth": round(src_pe + dst_pe, 2),
             "bridge_source": bridge_source,
@@ -683,19 +730,8 @@ def _endpoint_info_from_obj(obj, cfg=None):
     if dev is None or dev.rack is None:
         return None
 
-    # Determine cable exit face from device role, not mounting face
-    exit_face = "rear"  # default
-    if cfg:
-        role_slug = dev.role.slug if dev.role else ""
-        front_roles = cfg.get("front_exit_roles", [])
-        rear_roles  = cfg.get("rear_exit_roles", [])
-        default     = cfg.get("default_exit_face", "rear")
-        if role_slug in front_roles:
-            exit_face = "front"
-        elif role_slug in rear_roles:
-            exit_face = "rear"
-        else:
-            exit_face = default
+    # Side of the rack the cable is on: mount face plus role (_cable_side).
+    exit_face, face_assumed = _cable_side(dev, cfg)
 
     iface_type = getattr(obj, "type", "1000base-t") or "1000base-t"
     iface_name = getattr(obj, "name", "") or ""
@@ -708,6 +744,7 @@ def _endpoint_info_from_obj(obj, cfg=None):
         "ru":          float(dev.position or 1),
         "rackU":       float(dev.rack.u_height) if dev.rack else 42.0,
         "face":        exit_face,
+        "face_assumed": face_assumed,
         "iface_type":  iface_type,
         "iface_name":  iface_name,
         "port_type":   port_type,
@@ -816,9 +853,9 @@ def _build_cable_bom(cfg, site_id=None, location_id=None):
             "cable_type": cable.type or "",
             "cable_color": cable.color or "",
             "src_device": src_info["device_name"], "src_iface": src_info["iface_name"],
-            "src_rack": src_info["rack_name"], "src_ru": src_info["ru"], "src_face": src_info["face"],
+            "src_rack": src_info["rack_name"], "src_ru": src_info["ru"], "src_face": src_info["face"], "src_face_assumed": bool(src_info.get("face_assumed")),
             "dst_device": dst_info["device_name"], "dst_iface": dst_info["iface_name"],
-            "dst_rack": dst_info["rack_name"], "dst_ru": dst_info["ru"], "dst_face": dst_info["face"],
+            "dst_rack": dst_info["rack_name"], "dst_ru": dst_info["ru"], "dst_face": dst_info["face"], "dst_face_assumed": bool(dst_info.get("face_assumed")),
             "iface_type": src_info["iface_type"],
             **result,
         })
@@ -918,6 +955,7 @@ class CalculatorView(LoginRequiredMixin, View):
             "copper_overhead", "copper_bridge_length",
             "aisle_width", "rack_depth", "port_depth", "default_slack_pct",
             "front_exit_roles", "rear_exit_roles", "default_exit_face",
+            "mount_side_roles", "tray_position",
         ]}
 
         user = request.user
@@ -1008,6 +1046,7 @@ class BomApiView(LoginRequiredMixin, View):
             "copper_overhead", "copper_bridge_length",
             "aisle_width", "rack_depth", "port_depth", "default_slack_pct",
             "front_exit_roles", "rear_exit_roles", "default_exit_face",
+            "mount_side_roles", "tray_position",
         ]}
         
         site_id     = request.GET.get("site_id") or None
@@ -1127,6 +1166,7 @@ class DevicesApiView(LoginRequiredMixin, View):
         plugin_cfg = settings.PLUGINS_CONFIG.get("netbox_cable_calc", {})
         cfg = {k: plugin_cfg.get(k) for k in [
             "front_exit_roles", "rear_exit_roles", "default_exit_face",
+            "mount_side_roles", "tray_position",
         ]}
 
         site_id = request.GET.get("site_id") or None

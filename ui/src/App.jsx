@@ -76,8 +76,15 @@ const stockOf   = c => c.stock ?? c.stock_ft;
 const unitOf    = c => c.unit ?? "ft";
 const stockText = c => `${stockOf(c)} ${unitOf(c)}`;
 
+// Tray position over a cabinet, front (0) to rear (1); same as TRAY_POSITION in views.py.
+const TRAY_POS = {front:0, middle:0.5, rear:1};
+// Front-to-back run from the cable's side of a rack to the tray (_depth_to_tray).
+const depthToTray = (side,depthIn,trayPosition) =>
+  Math.abs((side==="rear"?1:0)-(TRAY_POS[trayPosition]??0.5))*depthIn;
+
 function calcSegment(src,dst,infra,ifaceKey,layout,bridges,racks) {
   const {rackDepth,portDepth,slack} = infra;
+  const depthOf = id => { const r=(racks||[]).find(x=>x.id===id); return Number(r&&r.depth_in)||rackDepth; };
   const iface  = IFACE_TYPES[ifaceKey]??IFACE_TYPES["1000base-t"];
   const media  = MEDIA[iface.media]??MEDIA.cat6;
   const overhead = overheadFor(iface.media,infra);
@@ -88,7 +95,7 @@ function calcSegment(src,dst,infra,ifaceKey,layout,bridges,racks) {
     const vert = Math.abs((src.ru-1)*U_HEIGHT-(dst.ru-1)*U_HEIGHT);
     // Port depth at each end; a front-to-rear run also crosses the rack.
     const srcPE = portDepth;
-    const dstPE = portDepth+(src.face!==dst.face?rackDepth:0);
+    const dstPE = portDepth+(src.face!==dst.face?depthOf(src.rackId):0);
     const rawIn = vert+srcPE+dstPE;
     const rawFt = rawIn/12;
     const effSlk = media.fixedLength?0:slack*media.slackMult;
@@ -103,6 +110,9 @@ function calcSegment(src,dst,infra,ifaceKey,layout,bridges,racks) {
   // Front and rear exits both run straight up to the rack top, then to the tray.
   const srcPE=portDepth, srcV=ruFromTop(src.ru,src.rackU)+overhead;
   const dstPE=portDepth, dstV=ruFromTop(dst.ru,dst.rackU)+overhead;
+  // Each end crosses from its side of the rack to the tray (over the middle by default).
+  const srcD=depthToTray(src.face,depthOf(src.rackId),infra.trayPosition);
+  const dstD=depthToTray(dst.face,depthOf(dst.rackId),infra.trayPosition);
 
   // Same routing as the server BOM (routeCable in floorplan.js mirrors views.py).
   const cablePathType = pathType(iface.media);
@@ -111,14 +121,14 @@ function calcSegment(src,dst,infra,ifaceKey,layout,bridges,racks) {
   const {horizIn,rowTravelIn,bridgeIn,crossAisle,missingBridge,bridgesUsed} = route;
 
   const portDepthTot=srcPE+dstPE;
-  const rawIn=srcV+dstV+horizIn+rowTravelIn+bridgeIn+portDepthTot;
+  const rawIn=srcV+dstV+srcD+dstD+horizIn+rowTravelIn+bridgeIn+portDepthTot;
   const rawFt=rawIn/12;
   const effSlk=media.fixedLength?0:slack*media.slackMult;
   const withSlack=rawFt*(1+effSlk/100);
   const rec=stdLen(withSlack,iface.media);
   const unit=displayUnit(iface.media);
   const calcDisplay=toDisplay(withSlack,iface.media);
-  return {srcV,dstV,horizIn,rowTravelIn,bridgeIn,portDepthTot,rawIn,rawFt,withSlack,rec,unit,calcDisplay,
+  return {srcV,dstV,srcD,dstD,horizIn,rowTravelIn,bridgeIn,portDepthTot,rawIn,rawFt,withSlack,rec,unit,calcDisplay,
           crossAisle,missingBridge,bridgesUsed,sameRack:false,route,iface,media};
 }
 
@@ -130,6 +140,7 @@ function infraFromCfg(cfg={}) {
     copperBridgeLength: cfg.copper_bridge_length??36,
     rowSpacing:         cfg.aisle_width??60,
     rackDepth:          cfg.rack_depth??48,
+    trayPosition:       cfg.tray_position??"middle",
     portDepth:          cfg.port_depth??4,
     slack:              cfg.default_slack_pct??10,
   };
@@ -196,7 +207,7 @@ const DeviceSelector = ({label,value,onChange,devices,rackMap,accent}) => {
             if (!d) return;
             const r=rackMap[d.rack_id];
             onChange({deviceId:d.id,deviceName:d.name,rackId:d.rack_id,rackName:d.rack_name,
-              ru:d.position??1,rackU:r?.u_height??42,face:d.face??"rear",
+              ru:d.position??1,rackU:r?.u_height??42,face:d.cable_side??d.face??"front",
               row:r?.row??"?",rowIndex:r?.row_index??0,rackCenterOffset:r?.center_offset??0});
           }}>
             <option value="">— select —</option>
@@ -411,9 +422,9 @@ function BulkBomTab({scopeLabel,cfg,siteId,locationId}) {
                     </td>
                     <td>{c.cable_label}</td>
                     <td><code>{c.src_rack}</code></td>
-                    <td>{c.src_device}<br/><span className="text-muted">{c.src_iface} U{c.src_ru} {c.src_face}</span></td>
+                    <td>{c.src_device}<br/><span className="text-muted">{c.src_iface} U{c.src_ru} {c.src_face}{c.src_face_assumed&&<span title="Mounting side not set in NetBox; assumed front" className="text-danger"> (side not set)</span>}</span></td>
                     <td><code>{c.dst_rack}</code></td>
-                    <td>{c.dst_device}<br/><span className="text-muted">{c.dst_iface} U{c.dst_ru} {c.dst_face}</span></td>
+                    <td>{c.dst_device}<br/><span className="text-muted">{c.dst_iface} U{c.dst_ru} {c.dst_face}{c.dst_face_assumed&&<span title="Mounting side not set in NetBox; assumed front" className="text-danger"> (side not set)</span>}</span></td>
                     <td><Badge color={MEDIA[c.media]?.color??"secondary"}>{c.media?.toUpperCase()}</Badge></td>
                     <td><Pill>{c.connector}</Pill></td>
                     <td>{c.with_slack} ft</td>
@@ -778,6 +789,8 @@ export default function App({racks=[],devices=[],cfg={},siteTree=[],selected={}}
                       {res.sameRack&&<div className="alert alert-info py-1 mb-2" style={{fontSize:11}}>Same rack — cable runs inside rack only.</div>}
                       <SegBar label={res.sameRack?"In-rack vertical":"Source vertical to tray"} inches={res.srcV} total={res.rawIn} col="#7F77DD"/>
                       {!res.sameRack&&<SegBar label="Dest vertical from tray" inches={res.dstV} total={res.rawIn} col="#1D9E75"/>}
+                      {!res.sameRack&&res.srcD>0&&<SegBar label="Source side to tray (front/rear)" inches={res.srcD} total={res.rawIn} col="#9B59B6"/>}
+                      {!res.sameRack&&res.dstD>0&&<SegBar label="Tray to dest side (front/rear)" inches={res.dstD} total={res.rawIn} col="#5D6D7E"/>}
                       {!res.sameRack&&<SegBar label="Horizontal tray run"     inches={res.horizIn} total={res.rawIn} col="#378ADD"/>}
                       {res.rowTravelIn>0&&<SegBar label="Aisle crossings (est.)" inches={res.rowTravelIn} total={res.rawIn} col="#D85A30"/>}
                       {res.bridgeIn>0&&<SegBar label="Bridges"                inches={res.bridgeIn} total={res.rawIn} col="#BA7517"/>}
@@ -923,7 +936,7 @@ export default function App({racks=[],devices=[],cfg={},siteTree=[],selected={}}
               ["copperOverhead",     "Ladder rack height",      "Rack top to ladder rack (Cat6/DAC)",      "in"],
               ["copperBridgeLength", "Copper bridge length",    "Per cross-aisle copper bridge",           "in"],
               ["rowSpacing",         "Aisle width",             "Between rows",                            "in"],
-              ["rackDepth",          "Rack depth",              "Front-to-rear in same rack",              "in"],
+              ["rackDepth",          "Rack depth",              "Used when NetBox has no outer depth for a rack", "in"],
               ["portDepth",          "Port depth",              "Each cable end",                          "in"],
               ["slack",              "Slack / service loop",    "",                                        "%"],
             ].map(([k,label,hint,unit])=>(
@@ -936,6 +949,14 @@ export default function App({racks=[],devices=[],cfg={},siteTree=[],selected={}}
                 </div>
               </div>
             ))}
+            <div className="row align-items-center mb-2">
+              <div className="col-5"><label className="form-label mb-0" style={{fontSize:13}}>Tray position<br/><small className="text-muted">Where the tray runs over each cabinet, front to back</small></label></div>
+              <div className="col-4">
+                <select className="form-select form-select-sm" style={{width:140}} value={infra.trayPosition} onChange={e=>si("trayPosition",e.target.value)}>
+                  <option value="front">Over the front</option><option value="middle">Over the middle</option><option value="rear">Over the rear</option>
+                </select>
+              </div>
+            </div>
           </div>
         </div>
       )}
