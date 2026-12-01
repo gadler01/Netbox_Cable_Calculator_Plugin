@@ -157,7 +157,15 @@ Recent work, in order:
 
 22. Row buttons readable (2026-11-30, bundle `v=30`): NetBox's styling shrank the ▲/▼/× row buttons to tiny circles, so they were easy to miss. They're now text buttons "↑ Up", "↓ Down" and "Delete" (titles unchanged, so `check.js` still finds them). (`52097d3`)
 
-**Status:** everything through item 22 (bundle `v=30`, CSS `v=3`) is deployed (`52097d3`), and `check.js` passes 31/31. Nothing is merged to `main` yet.
+23. Row gaps, bridge ends and distances between locations (2026-11-30, bundle `v=31`, `005b87f`):
+   - Each row's "gap to next row" (`aisleAfter`, inches) is now used for same-location aisle crossings (`aisle_after` on rack index entries, `_aisle_in`), instead of the global `aisle_width`. A row with no `aisleAfter` still uses `aisle_width`. New rows default to the configured `aisle_width` (48 in on the dev NetBox), and the drawing spaces rows by their gap.
+   - Bridges can have `xB`, the x at the `rowIdB` end (the cable enters at `x` and leaves at `xB`, or the reverse). No `xB` means the same x at both ends. The site view's bridge form has "From row x", "To row x" and "Distance".
+   - Distances between locations: `layout.locationLinks` (`[{locA, locB, distanceIn}]`) in the site-level file, edited in the site view's "Distances between locations" box. Used only when a cable crosses two locations and no bridge route joins them: the run between the racks is that distance (no horizontal or aisle travel), `bridge_source` is `"location distance"`, and the cable isn't flagged "no bridge". Site-view saves keep `locationLinks`.
+   - `routeCable` mirrors all three; the offline parity check matched sites 105, 111 and 114, with test edits as well (changed gaps, `xB`, and a location distance replacing the S14 to S15 bridges).
+   - Live data: the 7 saved rows in `site_105_loc_125.json`, `site_105_loc_126.json`, `site_114.json` and `site_114_loc_132.json` had `aisleAfter: 60` (the old editor default, never used); they were set to 48 to match `aisle_width`, so no length changed (checked on all 22 sites). Backups are in the session scratchpad.
+   - `check.js` gains a check for the distances box and one for the row gaps.
+
+**Status:** everything through item 23 (bundle `v=31`, CSS `v=3`) is deployed (`005b87f`), and `check.js` passes 33/33. Nothing is merged to `main` yet.
 
 **Before merging to `main`:** nothing blocking is open; see Known issues for smaller items.
 
@@ -173,6 +181,8 @@ Data changes made outside git (live layout files):
 - **Site 114's C2.02.28 may be in a different cage.** It shares a row with C4.02.29 and C4.02.30. If it isn't really next to them, its 55 cables are now too short. Move it, or give it its own row and a bridge.
 - **Racks with no outer width in NetBox count as 24 in.** 104 racks have no outer width. Fill it in where cabinets are wider, so spacing is right.
 - **Positions from rack names are guesses.** Sites without a floor plan rely on `_estimate_offsets`. Odd names give odd rows: Charlotte's `CAB 007 S42` and `CAB-005 S00` become two different rows, and Hollister's `iseries` (no number) has no row. A floor plan always wins, so lay out any site whose numbers matter.
+- **A location distance ignores where the racks are.** Every cable between those two locations gets the same length; use a bridge when the position matters.
+- **The Calculator with one location picked doesn't see other locations** (their rows, bridges or location distances). The BOM always routes site-wide, so it's fine.
 - **Rows with the same name in different locations are treated as one row** for unplaced racks (`row` is just the label), so a cable between them gets no aisle or bridge.
 - **`check.js` can fail once right after a NetBox restart** ("location TomSelect not found"). Run it again; it passed on the second run.
 
