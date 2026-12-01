@@ -155,7 +155,9 @@ Recent work, in order:
    - Live data: Suite 14 repaired (old row ids and names restored, rows ordered 014.001, 014.002, 014.003, 014.004 as the user confirmed). 0 missing bridges again; S14 to S15 back to 61 to 76 ft.
    - `check.js`: Suite 14 now expects 4 rows in that order, plus checks for the ▲/▼ buttons, the new button, and click-to-select (never clicks anything that saves).
 
-**Status:** everything through item 21 (bundle `v=29`, CSS `v=3`) is deployed (`3dceaa9`), and `check.js` passes 31/31. Nothing is merged to `main` yet.
+22. Row buttons readable (2026-11-30, bundle `v=30`): NetBox's styling shrank the ▲/▼/× row buttons to tiny circles, so they were easy to miss. They're now text buttons "↑ Up", "↓ Down" and "Delete" (titles unchanged, so `check.js` still finds them). (`52097d3`)
+
+**Status:** everything through item 22 (bundle `v=30`, CSS `v=3`) is deployed (`52097d3`), and `check.js` passes 31/31. Nothing is merged to `main` yet.
 
 **Before merging to `main`:** nothing blocking is open; see Known issues for smaller items.
 
