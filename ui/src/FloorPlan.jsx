@@ -265,11 +265,13 @@ export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBrid
       {bridges.length>0&&(
         <div className="d-flex gap-2 flex-wrap mb-2">
           {bridges.map(b=>(
-            <div key={b.id} className={`badge ${b.pathType==="fiber"?"bg-success":"bg-warning text-dark"} d-flex align-items-center gap-1`} style={{fontSize:11,fontWeight:400}}>
+            <div key={b.id} className="badge d-flex align-items-center gap-1"
+              style={{fontSize:11,fontWeight:500,...(b.pathType==="fiber"?{background:"#1D9E75",color:"#fff"}:{background:"#F5B041",color:"#212529"})}}>
               <span style={{cursor:"pointer"}} onClick={()=>setEditBridge(b.id)}>
                 {b.label||("Bridge @ "+b.x+'"')} ({b.lengthIn}") {b.rowIdA} to {b.rowIdB} [{b.pathType==="fiber"?"Fiber":"Copper"}]
               </span>
-              <button type="button" className="btn-close ms-1" style={{fontSize:8}} onClick={()=>deleteBridge(b.id)}/>
+              <button type="button" title="Delete bridge" className={`btn-close ms-1${b.pathType==="fiber"?" btn-close-white":""}`}
+                style={{fontSize:8,opacity:0.9,...(b.pathType==="fiber"?{filter:"invert(1) grayscale(100%) brightness(200%)"}:{})}} onClick={()=>deleteBridge(b.id)}/>
             </div>
           ))}
         </div>
