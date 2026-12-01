@@ -165,7 +165,9 @@ Recent work, in order:
    - Live data: the 7 saved rows in `site_105_loc_125.json`, `site_105_loc_126.json`, `site_114.json` and `site_114_loc_132.json` had `aisleAfter: 60` (the old editor default, never used); they were set to 48 to match `aisle_width`, so no length changed (checked on all 22 sites). Backups are in the session scratchpad.
    - `check.js` gains a check for the distances box and one for the row gaps.
 
-**Status:** everything through item 23 (bundle `v=31`, CSS `v=3`) is deployed (`005b87f`), and `check.js` passes 33/33. Nothing is merged to `main` yet.
+24. Bridge badges readable (2026-11-30, bundle `v=33`, `9ffa6dc`, `c393cd6`): badges set their own colours inline (fiber white on `#1D9E75`, copper dark on `#F5B041`), since NetBox's `bg-success` gave green text on green. The fiber badge's × uses `btn-close-white` with `filter: none`: NetBox draws `btn-close` as a mask filled with the text colour, so Bootstrap's invert filter turns a white × back to dark.
+
+**Status:** everything through item 24 (bundle `v=33`, CSS `v=3`) is deployed (`c393cd6`), and `check.js` passes 33/33. Nothing is merged to `main` yet.
 
 **Before merging to `main`:** nothing blocking is open; see Known issues for smaller items.
 
