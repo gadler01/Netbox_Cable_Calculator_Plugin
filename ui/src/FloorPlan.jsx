@@ -305,12 +305,12 @@ export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBrid
                   });
                 }}/>
               <span className="text-muted">in</span>
-              <button type="button" className="btn btn-sm btn-outline-secondary py-0 px-1" style={{fontSize:10}}
-                title="Move row up" disabled={i===0} onClick={()=>moveRow(row.id,-1)}>▲</button>
-              <button type="button" className="btn btn-sm btn-outline-secondary py-0 px-1" style={{fontSize:10}}
-                title="Move row down" disabled={i===layout.rows.length-1} onClick={()=>moveRow(row.id,1)}>▼</button>
-              <button type="button" className="btn btn-sm btn-outline-danger py-0 px-1" style={{fontSize:10}}
-                title="Delete row" onClick={()=>deleteRow(row.id)}>×</button>
+              <button type="button" className="btn btn-sm btn-outline-secondary" style={{fontSize:12,padding:"1px 8px",lineHeight:1.4,borderRadius:4,width:"auto",height:"auto"}}
+                title="Move row up" disabled={i===0} onClick={()=>moveRow(row.id,-1)}>↑ Up</button>
+              <button type="button" className="btn btn-sm btn-outline-secondary" style={{fontSize:12,padding:"1px 8px",lineHeight:1.4,borderRadius:4,width:"auto",height:"auto"}}
+                title="Move row down" disabled={i===layout.rows.length-1} onClick={()=>moveRow(row.id,1)}>↓ Down</button>
+              <button type="button" className="btn btn-sm btn-outline-danger" style={{fontSize:12,padding:"1px 8px",lineHeight:1.4,borderRadius:4,width:"auto",height:"auto"}}
+                title="Delete row" onClick={()=>deleteRow(row.id)}>Delete</button>
             </div>
           ))}
           <button className="btn btn-outline-secondary btn-sm" onClick={()=>{
