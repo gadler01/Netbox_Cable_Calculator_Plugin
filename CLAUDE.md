@@ -181,7 +181,9 @@ Recent work, in order:
    - Dry run: with nothing set, 0 cables changed. With Suite 14 copper front and fiber rear (in memory only), fiber cable 16144 (both ends front) went from 22.71 to 26.71 ft raw (10 m stock), and copper cable 16156 stayed at 10.19 ft (0 + 48 in instead of 24 + 24).
    - `check.js` checks the 6 selector buttons (never clicks them).
 
-**Status:** everything through item 26 (bundle `v=35`, CSS `v=3`) is deployed (`16ab146`), and `check.js` passes 34/34. Nothing is merged to `main` yet.
+27. Stale rack fetch fixed (2026-12-01, bundle `v=36`, `a9dc5f4`): the racks/devices refetch effect in App.jsx now ignores a reply that arrives after the scope changed again (same `stale` guard as the layout effect). Before, a slow reply for the previous location could replace the new location's racks, so its floor plan drew empty rows (seen once right after a restart). `check.js` now waits for the Location TomSelect before picking from it, which fixes the old "location TomSelect not found" flake.
+
+**Status:** everything through item 27 (bundle `v=36`, CSS `v=3`) is deployed (`a9dc5f4`), and `check.js` passes 34/34. Nothing is merged to `main` yet.
 
 **Before merging to `main`:** nothing blocking is open; see Known issues for smaller items.
 
@@ -202,7 +204,6 @@ Data changes made outside git (live layout files):
 - **A location distance ignores where the racks are.** Every cable between those two locations gets the same length; use a bridge when the position matters.
 - **The Calculator with one location picked doesn't see other locations** (their rows, bridges or location distances). The BOM always routes site-wide, so it's fine.
 - **Rows with the same name in different locations are treated as one row** for unplaced racks (`row` is just the label), so a cable between them gets no aisle or bridge.
-- **`check.js` can fail once right after a NetBox restart** ("location TomSelect not found"). Run it again; it passed on the second run.
 
 - **Saves now need NetBox permissions.** Users who aren't superusers need "change rack" (floor plans) and "change cable" (lengths), or their saves are refused.
 - **The BOM cache doesn't notice NetBox changes.** Edits to racks, devices or cables don't clear it. Use Recalculate.

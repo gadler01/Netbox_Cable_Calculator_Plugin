@@ -43,6 +43,10 @@ const check = (name, ok, detail = "") => {
   const shot = (name, fullPage = true) => page.screenshot({ path: path.join(OUT, name + ".png"), fullPage });
   const openTab = label => page.getByRole("button", { name: label, exact: true }).click();
   const setLocation = async value => {
+    // TomSelect sets itself up after React renders; wait for it before picking.
+    await page.waitForFunction(() => [...document.querySelectorAll("#cable-calc-root select")]
+      .some(s => s.parentElement.querySelector("label")?.textContent.trim().toLowerCase() === "location" && s.tomselect),
+      null, { timeout: 15000 }).catch(() => {});
     await page.evaluate(v => {
       // Both dropdowns are TomSelect boxes; pick the one under the "Location" label.
       const sel = [...document.querySelectorAll("#cable-calc-root select")]
