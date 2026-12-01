@@ -167,7 +167,14 @@ Recent work, in order:
 
 24. Bridge badges readable (2026-11-30, bundle `v=33`, `9ffa6dc`, `c393cd6`): badges set their own colours inline (fiber white on `#1D9E75`, copper dark on `#F5B041`), since NetBox's `bg-success` gave green text on green. The fiber badge's × uses `btn-close-white` with `filter: none`: NetBox draws `btn-close` as a mask filled with the text colour, so Bootstrap's invert filter turns a white × back to dark.
 
-**Status:** everything through item 24 (bundle `v=33`, CSS `v=3`) is deployed (`c393cd6`), and `check.js` passes 33/33. Nothing is merged to `main` yet.
+25. Cable side and rack depth (2026-11-30, bundle `v=34`, `8317f65`, user's choices):
+   - Cable side (`_cable_side`): patch panels (`mount_side_roles`, default `["patch-panel"]`) and `front_exit_roles` are cabled on the side they're mounted on (`dev.face`); every other role is cabled on the opposite side (a front-mounted server is cabled at the rear). A device with no face counts as front-mounted, and BOM rows get `src_face_assumed`/`dst_face_assumed` (shown as a red "(side not set)"). `src_face`/`dst_face` in BOM rows and `cable_side` in device data are this side.
+   - Rack depth (`_rack_depth_in`): NetBox outer depth (mm or in), else `rack_depth` (36 in on the dev NetBox). Rack data has `depth_in`.
+   - Rack to rack: each end adds `_depth_to_tray`, the run from its side to the tray; `tray_position` (front/middle/rear, default middle, as the user confirmed) means half the depth at each end for now. Breakdown has `src_depth`/`dst_depth`. Same rack: a front-to-rear run crosses that rack's own depth.
+   - The browser Calculator does the same (`depthToTray`, `depthOf` in App.jsx), shows the two depth runs as bars, and has a Tray position setting on the Infrastructure tab.
+   - Example: cable 16156 (Cat6, front panel in 014.001.001 to rear panel in 014.001.002) went from 74.25 in (7 ft stock) to 122.25 in, 10.19 ft raw, 11.21 ft with slack, 15 ft stock. Total stock for all sites went from 192,375 to 218,511 ft; site 105 from 39,167 to 44,927 ft. A few sites went down, because same-rack cables used to count a depth crossing from the role setting alone.
+
+**Status:** everything through item 25 (bundle `v=34`, CSS `v=3`) is deployed (`8317f65`), and `check.js` passes 33/33. Nothing is merged to `main` yet.
 
 **Before merging to `main`:** nothing blocking is open; see Known issues for smaller items.
 
@@ -179,6 +186,8 @@ Data changes made outside git (live layout files):
 
 ## Known issues / next steps
 
+- **Devices with no RU position count as RU 1** (the bottom of the rack), so their climb is too long. 721 of site 105's 1,081 cables touch such patch panels (e.g. fiber cable 16144 has a 93 in climb at each end). Fill in their positions in NetBox.
+- **With the tray over the middle, the cable side only changes same-rack cables.** If the tray is really over the front or rear, set `tray_position` in PLUGINS_CONFIG.
 - **Pillars aren't in the floor plans yet.** Every rack in sites 105 and 114 is flush against the next. Where a pillar sits between cabinets, drag them apart in the floor plan, or those cables come out a little short.
 - **Site 114's C2.02.28 may be in a different cage.** It shares a row with C4.02.29 and C4.02.30. If it isn't really next to them, its 55 cables are now too short. Move it, or give it its own row and a bridge.
 - **Racks with no outer width in NetBox count as 24 in.** 104 racks have no outer width. Fill it in where cabinets are wider, so spacing is right.
