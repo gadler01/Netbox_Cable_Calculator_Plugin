@@ -271,7 +271,7 @@ export default function FloorPlan({racks,layout,setLayout,onSave,bridges,setBrid
                 {b.label||("Bridge @ "+b.x+'"')} ({b.lengthIn}") {b.rowIdA} to {b.rowIdB} [{b.pathType==="fiber"?"Fiber":"Copper"}]
               </span>
               <button type="button" title="Delete bridge" className={`btn-close ms-1${b.pathType==="fiber"?" btn-close-white":""}`}
-                style={{fontSize:8,opacity:0.9,...(b.pathType==="fiber"?{filter:"invert(1) grayscale(100%) brightness(200%)"}:{})}} onClick={()=>deleteBridge(b.id)}/>
+                style={{fontSize:8,opacity:0.9,...(b.pathType==="fiber"?{color:"#fff",filter:"none"}:{})}} onClick={()=>deleteBridge(b.id)}/>
             </div>
           ))}
         </div>
