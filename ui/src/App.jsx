@@ -537,13 +537,18 @@ export default function App({racks=[],devices=[],cfg={},siteTree=[],selected={}}
     const params=new URLSearchParams();
     params.set("site_id",pendingSite);
     if (pendingLocation) params.set("location_id",pendingLocation);
+    // Ignore a reply that arrives after the scope has changed again, so a
+    // slow fetch for the previous location can't replace this one's racks.
+    let stale = false;
     Promise.all([
       fetch("/plugins/cable-calc/racks/?"+params).then(r=>r.ok?r.json():null),
       fetch("/plugins/cable-calc/devices/?"+params).then(r=>r.ok?r.json():null)
     ]).then(([racksData,devicesData])=>{
+      if (stale) return;
       if (racksData&&racksData.racks) setDynamicRacks(racksData.racks);
       if (devicesData&&devicesData.devices) setDynamicDevices(devicesData.devices);
-    }).catch(e=>console.error("Error fetching racks/devices:",e));
+    }).catch(e=>{ if (!stale) console.error("Error fetching racks/devices:",e); });
+    return ()=>{ stale = true; };
   },[pendingSite,pendingLocation]);
 
   // Reload the layout whenever the selected scope changes. The dropdowns
