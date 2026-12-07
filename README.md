@@ -1,116 +1,186 @@
 # NetBox Cable Length Calculator Plugin
 
-A NetBox plugin for calculating cable lengths during datacenter migrations, with support for same-rack, cross-rack, and cross-aisle routing.
+A NetBox 4.x plugin that works out cable lengths for datacenter moves from the
+racks, devices and cables already in NetBox, and turns them into a bill of
+materials (BOM) with stock sizes.
 
 ## Features
 
-- **Same-rack calculations**: Direct cable runs within a rack
-- **Cross-rack calculations**: Overhead tray routing between racks
-- **Cross-aisle bridges**: Support for crossing between rack rows
-- **Media-specific routing**: Different overhead heights for copper vs fiber
-- **Floor plan editor**: Drag-and-drop rack positioning
-- **BOM generation**: Export cable requirements with proper lengths
-- **Layout persistence**: Save floor plan configurations per site/location
-- **NetBox integration**: Save calculated lengths back to NetBox cables
+- **Floor plan editor** per location: rows, racks at their real width, row
+  gaps, and fiber tray / ladder rack position (front, middle or rear).
+- **Site view** with bridges between rows and locations (separate fiber and
+  copper bridges) and fixed distances between locations.
+- **Routing** over the floor plan: climb to the tray, run along the row,
+  aisle crossings and bridges, then down into the other rack. Cable side
+  (front or rear) comes from each device's mount face and role.
+- **BOM** for a site or location, with stock sizes (fiber, DAC and AOC in
+  metres; copper in feet), CSV export, and a warning for cables with no
+  bridge route.
+- **Save lengths to NetBox** on the cables themselves.
+- **Racks with no floor plan** get estimated positions from their names
+  (`A-10`, `014.001.007`, ...).
+- Follows NetBox permissions, including constrained ones.
+
+## Requirements
+
+- NetBox 4.x (tested on 4.5)
+- No Node.js on the NetBox host: the compiled frontend
+  (`calculator.bundle.js`) is committed to the repo.
 
 ## Installation
 
-The compiled frontend (`calculator.bundle.js`) ships committed in the repo, so a
-plain install needs only Python — no Node.js required on the NetBox host.
+These steps assume the standard NetBox layout (`/opt/netbox`, venv at
+`/opt/netbox/venv`, service user `netbox`). Adjust paths if yours differ.
 
-1. Clone into NetBox's plugins directory:
+1. Clone a release tag (or `main`):
+   ```bash
+   sudo git clone -b v1.1.0 https://github.com/gadler01/Netbox_Cable_Calculator_Plugin.git /opt/netbox/netbox_cable_calc_repo
+   ```
+
+2. Install it into NetBox's venv as an **editable** install:
+   ```bash
+   sudo /opt/netbox/venv/bin/pip install -e /opt/netbox/netbox_cable_calc_repo --no-deps
+   ```
+   Floor plans and BOM caches are saved in the plugin's `layouts/` folder.
+   With an editable install that folder stays in the clone, so upgrades
+   don't delete it. A plain `pip install .` puts it in site-packages, where
+   saves may fail and the next upgrade wipes it.
+
+3. Let NetBox write to the layouts folder:
+   ```bash
+   sudo mkdir -p /opt/netbox/netbox_cable_calc_repo/netbox_cable_calc/layouts
+   sudo chown -R netbox:netbox /opt/netbox/netbox_cable_calc_repo/netbox_cable_calc/layouts
+   ```
+
+4. Add the plugin to `/opt/netbox/netbox/netbox/configuration.py`
+   (see [Configuration](#configuration) for every setting):
+   ```python
+   PLUGINS = [
+       'netbox_cable_calc',
+   ]
+   PLUGINS_CONFIG = {
+       'netbox_cable_calc': {
+           'aisle_width': 48,
+           'rack_depth': 36,
+           'rack_spacing_default': 24,
+           'port_depth': 4,
+           'fiber_overhead': 18,
+           'copper_overhead': 12,
+           'fiber_bridge_length': 60,
+           'copper_bridge_length': 60,
+           'default_slack_pct': 10,
+           'front_exit_roles': ['switch', 'router', 'firewall', 'load-balancer'],
+           'rear_exit_roles': ['server', 'storage', 'pdu'],
+           'default_exit_face': 'rear',
+       },
+   }
+   ```
+   The role lists use NetBox **role slugs**. Check them against your own
+   device roles: a role in neither list falls back to `default_exit_face`.
+
+5. Copy the static files (without this the page loads blank):
+   ```bash
+   cd /opt/netbox/netbox && sudo -u netbox /opt/netbox/venv/bin/python manage.py collectstatic --no-input
+   ```
+
+6. Keep the plugin through NetBox upgrades by adding this line to
+   `/opt/netbox/local_requirements.txt`:
+   ```
+   -e /opt/netbox/netbox_cable_calc_repo
+   ```
+
+7. Restart NetBox:
+   ```bash
+   sudo systemctl restart netbox netbox-rq
+   ```
+
+8. Check: open `/plugins/cable-calc/` (also under the Plugins menu, and as a
+   "Cable calculator" button on site, location and rack pages). The browser
+   console should show `calculator.bundle.js?v=<N>` with the number from
+   `netbox_cable_calc/templates/netbox_cable_calc/calculator.html`.
+
+### Permissions
+
+- Viewing follows NetBox view permissions on sites, locations, racks,
+  devices and cables.
+- Saving a floor plan needs **change rack** on a rack in that site or
+  location.
+- Saving lengths needs **change cable**; only cables the user may change are
+  updated.
+
+### Upgrading
+
 ```bash
-cd /opt/netbox/netbox/plugins
-git clone https://github.com/gadler01/Netbox_Cable_Calculator_Plugin.git netbox_cable_calc
-cd netbox_cable_calc
-```
-
-2. Run the install script (installs into the NetBox venv; pass a different venv
-   path as an argument if yours isn't at `/opt/netbox/venv`):
-```bash
-./install_plugin.sh
-```
-   This installs the package and prints the `configuration.py` block and
-   restart command below.
-
-3. Add to `configuration.py`:
-```python
-PLUGINS = [
-    'netbox_cable_calc',
-]
-PLUGINS_CONFIG = {
-    'netbox_cable_calc': {
-        'aisle_width': 60,
-        'rack_depth': 48,
-        'port_depth': 4,
-        'fiber_overhead': 18,
-        'copper_overhead': 12,
-        'default_slack_pct': 10,
-    }
-}
-```
-
-4. Restart NetBox:
-```bash
+cd /opt/netbox/netbox_cable_calc_repo && sudo git fetch --tags && sudo git checkout <new-tag>
+cd /opt/netbox/netbox && sudo -u netbox /opt/netbox/venv/bin/python manage.py collectstatic --no-input
 sudo systemctl restart netbox netbox-rq
 ```
+
+If the new version changes lengths, delete the `*_bom_cache.json` files in
+the layouts folder (or press Recalculate on the BOM tab).
+
+### Moving to another NetBox
+
+Floor plan files are named by NetBox site and location ID
+(`site_{id}.json`, `site_{id}_loc_{id}.json`). They only carry over to a
+NetBox restored from the same database. On any other instance, lay the
+floor plans out again.
+
+## Configuration
+
+All settings go in `PLUGINS_CONFIG['netbox_cable_calc']`. Lengths are in
+inches.
+
+| Setting | Default | Description |
+|---|---|---|
+| `aisle_width` | 60 | Gap between rows when a row has no gap of its own |
+| `rack_depth` | 48 | Cabinet depth when NetBox has no outer depth for the rack |
+| `rack_spacing_default` | 24 | Cabinet width when NetBox has no outer width for the rack |
+| `outer_width_field` | none | Optional rack custom field holding the width (normally leave unset: NetBox's own outer width is used) |
+| `outer_width_unit` | `mm` | Unit of `outer_width_field` |
+| `port_depth` | 4 | Allowance at each port |
+| `fiber_overhead` | 18 | Height of the fiber tray above the rack |
+| `copper_overhead` | 12 | Height of the ladder rack above the rack |
+| `fiber_bridge_length` | 36 | Bridge length when a bridge has no length set (fiber) |
+| `copper_bridge_length` | 36 | Bridge length when a bridge has no length set (copper) |
+| `default_slack_pct` | 10 | Slack added to every cable (fiber interface types get a further 5%) |
+| `front_exit_roles` | `[]` | Role slugs cabled on the side they're mounted on |
+| `rear_exit_roles` | `[]` | Role slugs cabled on the opposite side to their mount face |
+| `default_exit_face` | `rear` | Roles in neither list: `rear` = opposite side, `front` = mount side |
+| `mount_side_roles` | `['patch-panel']` | Role slugs always cabled on their mount side (wins over the lists above) |
+| `tray_position` | `middle` | Default tray position over the cabinets: `front`, `middle` or `rear` |
+| `fiber_tray_position` | `tray_position` | Default for the fiber tray |
+| `copper_tray_position` | `tray_position` | Default for the ladder rack |
+
+Each location's Floor plan tab can override the tray positions.
+
+### How a few things are estimated
+
+- A device with no mount face counts as front-mounted (shown as "side not
+  set" in the BOM).
+- A device in a device bay uses its parent's RU and face.
+- A 0U device with no RU (e.g. a vertical PDU) counts as halfway up the
+  rack; any other device with no RU counts as RU 1.
+
+## BOM cache
+
+BOMs are cached per site and location in `layouts/*_bom_cache.json`. Saving
+a floor plan clears that site's cache. Changes to racks, devices or cables in
+NetBox don't, so press Recalculate (or add `?recalculate=true`) after them.
 
 ## Frontend development
 
 The UI (`ui/src/*.jsx`) is a React app built with webpack into
 `netbox_cable_calc/static/netbox_cable_calc/calculator.bundle.js`, which is
-what actually ships and gets served. If you change anything under `ui/src`,
-rebuild the bundle and commit the result — the running plugin only ever
-reads the compiled file, never the JSX source directly:
+what gets served. After changing anything under `ui/src`:
 
 ```bash
-cd ui
-npm install
-npm run build
-git add ../netbox_cable_calc/static/netbox_cable_calc/calculator.bundle.js*
+cd ui && npm install && npm run build
 ```
 
-Requires Node.js 18+. Use `npm run dev` for a watch build while iterating.
-
-## Usage
-
-- Navigate to `/plugins/cable-calc/` in NetBox
-- Select a site and location
-- View the floor plan editor with rack positions
-- Generate BOM with calculated cable lengths
-- Save lengths back to NetBox
-
-## Configuration
-
-The plugin supports the following settings in `PLUGINS_CONFIG`:
-
-| Setting | Default | Description |
-|---------|---------|-------------|
-| `aisle_width` | 60 | Width of aisle between rows (inches) |
-| `rack_depth` | 48 | Depth of rack (inches) |
-| `port_depth` | 4 | Depth of patch panel ports (inches) |
-| `fiber_overhead` | 18 | Overhead tray height for fiber (inches) |
-| `copper_overhead` | 12 | Overhead tray height for copper (inches) |
-| `default_slack_pct` | 10 | Default slack percentage for copper |
-
-## Requirements
-
-- NetBox 4.x
-- Python 3.8+
-- Django 3.x+
+Then bump `?v=N` in `calculator.html` and commit the source, bundle and
+template together. Requires Node.js 18+. `npm run dev` runs a watch build.
 
 ## License
 
-MIT License - see LICENSE file
-
-## Performance Features
-
-### BOM Caching
-
-Cable calculations are automatically cached per site/location to improve performance:
-- First BOM generation calculates and caches results
-- Subsequent requests load instantly from cache
-- Use the "Recalculate" button or add `?recalculate=true` to force refresh
-- Cache invalidates when you update rack positions or cable configurations
-
-Cache files are stored in: `layouts/site_{id}_bom_cache.json`
+MIT License, see LICENSE.

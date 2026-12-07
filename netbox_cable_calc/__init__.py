@@ -11,7 +11,7 @@ class CableCalcConfig(PluginConfig):
     name = "netbox_cable_calc"
     verbose_name = "Cable Length Calculator"
     description = "Calculate cable lengths for datacenter migrations"
-    version = "1.0.0"
+    version = "1.1.0"
     author = "Graham Adler"
     author_email = "gadler@vsolpro.com"
     base_url = "cable-calc"
