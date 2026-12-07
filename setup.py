@@ -1,7 +1,7 @@
 from setuptools import setup, find_packages
 setup(
     name="netbox-cable-calc",
-    version="1.1.0",
+    version="1.1.1",
     description="Cable length calculator plugin for NetBox",
     author="Graham Adler",
     author_email="gadler@vsolpro.com",

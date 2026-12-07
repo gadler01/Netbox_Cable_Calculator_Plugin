@@ -34,8 +34,12 @@ These steps assume the standard NetBox layout (`/opt/netbox`, venv at
 
 1. Clone a release tag (or `main`):
    ```bash
-   sudo git clone -b v1.1.0 https://github.com/gadler01/Netbox_Cable_Calculator_Plugin.git /opt/netbox/netbox_cable_calc_repo
+   sudo git clone -b v1.1.1 https://github.com/gadler01/Netbox_Cable_Calculator_Plugin.git /opt/netbox/netbox_cable_calc_repo
    ```
+
+   Shortcut for steps 2 and 3: `sudo /opt/netbox/netbox_cable_calc_repo/install_plugin.sh`
+   (optional arguments: venv path, NetBox service user). It then prints the
+   remaining steps.
 
 2. Install it into NetBox's venv as an **editable** install:
    ```bash

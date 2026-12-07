@@ -187,7 +187,7 @@ Recent work, in order:
 
 29. 0U devices with no RU count as halfway up the rack (2026-12-07, backend only, `2c1fec4`, user's choice): `_device_ru` returns the mounted device's position, or `rack_u // 2` for a 0U device type with no position and no parent bay (e.g. vertical PDUs, which NetBox can't give a position), else RU 1. Used in device data and BOM endpoints. 43 cables shorter, none longer: Equinix DC3 Ashburn 320 -> 160 ft of stock (32 Mac cables, 10 ft -> 5 ft), US Signal DTW 7,813 -> 7,769 ft (11 PDU cables). Cable 14848 went from 7.31 to 4.25 ft raw.
 
-**Status:** everything through item 29 (bundle `v=36`, CSS `v=3`) is deployed (`2c1fec4`), and `check.js` passes 34/34. Merged to `main` and tagged `v1.1.0` (2026-12-07); README covers installing on another NetBox.
+**Status:** everything through item 29 (bundle `v=36`, CSS `v=3`) is deployed (`2c1fec4`), and `check.js` passes 34/34. Merged to `main` and tagged `v1.1.0`, then `v1.1.1` (editable `install_plugin.sh`) (2026-12-07); README covers installing on another NetBox.
 
 **Before merging to `main`:** nothing blocking is open; see Known issues for smaller items.
 
