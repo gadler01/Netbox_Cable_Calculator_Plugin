@@ -185,7 +185,9 @@ Recent work, in order:
 
 28. Child devices use their parent's RU and side (2026-12-01, backend only, `2f7beaf`): `_mounted_device` walks up `parent_bay` so a device in a device bay (e.g. a 0U fiber cassette in a panel chassis) takes the parent's position and face, in BOM endpoints, device data and `_cable_side`. NetBox gives child devices no RU or face of their own, so before they all counted as RU 1 (the bottom of the rack) and "side not set". All 185 such devices in site 105 were cassettes in 35 front-mounted parent panels. Result: 1,327 cables shorter across sites 105, 109, 111 and 113, none longer. Site 105 went from 44,927 to 35,147 ft of stock (0 cables at RU 1, was 721), site 111 from 28,191 to 18,427 ft. Cable 16144 went from 22.71 to 10.46 ft raw (10 m to 5 m). Cassettes count from the bottom U of their parent.
 
-**Status:** everything through item 28 (bundle `v=36`, CSS `v=3`) is deployed (`2f7beaf`), and `check.js` passes 34/34. Nothing is merged to `main` yet.
+29. 0U devices with no RU count as halfway up the rack (2026-12-07, backend only, `2c1fec4`, user's choice): `_device_ru` returns the mounted device's position, or `rack_u // 2` for a 0U device type with no position and no parent bay (e.g. vertical PDUs, which NetBox can't give a position), else RU 1. Used in device data and BOM endpoints. 43 cables shorter, none longer: Equinix DC3 Ashburn 320 -> 160 ft of stock (32 Mac cables, 10 ft -> 5 ft), US Signal DTW 7,813 -> 7,769 ft (11 PDU cables). Cable 14848 went from 7.31 to 4.25 ft raw.
+
+**Status:** everything through item 29 (bundle `v=36`, CSS `v=3`) is deployed (`2c1fec4`), and `check.js` passes 34/34. Nothing is merged to `main` yet.
 
 **Before merging to `main`:** nothing blocking is open; see Known issues for smaller items.
 
@@ -197,7 +199,7 @@ Data changes made outside git (live layout files):
 
 ## Known issues / next steps
 
-- **Devices with no RU position and no parent count as RU 1** (the bottom of the rack), so their climb is too long. About 130 racked devices across all sites are like this (most at US Signal Grand Rapids East, US Signal DTW and Equinix Ashburn); 4 cables at Perforce London use them. Fill in their positions in NetBox.
+- **Devices with no RU position and no parent count as RU 1** unless they're 0U (those count as halfway up). 59 such devices aren't 0U (Hollister, Medford and Watertown PDUs, Chaska, OAK 10, OKC, plus some with no cables). Fill in their positions in NetBox. The Equinix Ashburn Macs are 0U and now count as halfway up; if they sit on a shelf near the bottom, their 5 ft cables are too short.
 - **Racks that aren't in any location always use the default tray positions** (there's no site-level selector).
 - **Pillars aren't in the floor plans yet.** Every rack in sites 105 and 114 is flush against the next. Where a pillar sits between cabinets, drag them apart in the floor plan, or those cables come out a little short.
 - **Site 114's C2.02.28 may be in a different cage.** It shares a row with C4.02.29 and C4.02.30. If it isn't really next to them, its 55 cables are now too short. Move it, or give it its own row and a bridge.
