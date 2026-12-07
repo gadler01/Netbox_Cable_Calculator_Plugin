@@ -170,6 +170,21 @@ def _mounted_device(dev):
     return cur
 
 
+def _device_ru(dev):
+    """
+    RU used for the climb to the tray. A 0U device with no parent bay (e.g. a
+    vertical PDU, which NetBox can't give a position) counts as halfway up
+    its rack. Any other device with no position still counts as RU 1.
+    """
+    mounted = _mounted_device(dev)
+    if mounted.position is not None:
+        return mounted.position
+    dt = getattr(mounted, "device_type", None)
+    if dt is not None and not dt.u_height and mounted.rack is not None:
+        return max(1, int(mounted.rack.u_height or 42) // 2)
+    return 1
+
+
 def _cable_side(dev, cfg):
     """
     Which side of the rack a device's cables are on: (side, face_assumed).
@@ -587,7 +602,7 @@ def _build_device_data(cfg=None, site_id=None, location_id=None, user=None):
         result.append({
             "id": dev.pk, "name": dev.name or f"device-{dev.pk}",
             "rack_id": dev.rack_id, "rack_name": dev.rack.name if dev.rack else "",
-            "position": _mounted_device(dev).position or 1, "face": _mounted_device(dev).face or "front",
+            "position": _device_ru(dev), "face": _mounted_device(dev).face or "front",
             "cable_side": side, "face_assumed": assumed,
             "role": role_slug,
             "iface_type": iface.type if iface else "1000base-t",
@@ -794,7 +809,7 @@ def _endpoint_info_from_obj(obj, cfg=None):
         "device_name": dev.name or f"device-{dev.pk}",
         "rack_id":     dev.rack_id,
         "rack_name":   dev.rack.name if dev.rack else "",
-        "ru":          float(_mounted_device(dev).position or 1),
+        "ru":          float(_device_ru(dev)),
         "rackU":       float(dev.rack.u_height) if dev.rack else 42.0,
         "face":        exit_face,
         "face_assumed": face_assumed,
