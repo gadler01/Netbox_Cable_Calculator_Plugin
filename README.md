@@ -34,7 +34,7 @@ These steps assume the standard NetBox layout (`/opt/netbox`, venv at
 
 1. Clone a release tag (or `main`):
    ```bash
-   sudo git clone -b v1.1.1 https://github.com/gadler01/Netbox_Cable_Calculator_Plugin.git /opt/netbox/netbox_cable_calc_repo
+   sudo git clone -b v1.1.2 https://github.com/gadler01/Netbox_Cable_Calculator_Plugin.git /opt/netbox/netbox_cable_calc_repo
    ```
 
    Shortcut for steps 2 and 3: `sudo /opt/netbox/netbox_cable_calc_repo/install_plugin.sh`
@@ -82,9 +82,10 @@ These steps assume the standard NetBox layout (`/opt/netbox`, venv at
    The role lists use NetBox **role slugs**. Check them against your own
    device roles: a role in neither list falls back to `default_exit_face`.
 
-5. Copy the static files (without this the page loads blank):
+5. Copy the static files as root, like NetBox's own `upgrade.sh` (without
+   this the page loads blank):
    ```bash
-   cd /opt/netbox/netbox && sudo -u netbox /opt/netbox/venv/bin/python manage.py collectstatic --no-input
+   cd /opt/netbox/netbox && sudo /opt/netbox/venv/bin/python manage.py collectstatic --no-input
    ```
 
 6. Keep the plugin through NetBox upgrades by adding this line to
@@ -116,7 +117,7 @@ These steps assume the standard NetBox layout (`/opt/netbox`, venv at
 
 ```bash
 cd /opt/netbox/netbox_cable_calc_repo && sudo git fetch --tags && sudo git checkout <new-tag>
-cd /opt/netbox/netbox && sudo -u netbox /opt/netbox/venv/bin/python manage.py collectstatic --no-input
+cd /opt/netbox/netbox && sudo /opt/netbox/venv/bin/python manage.py collectstatic --no-input
 sudo systemctl restart netbox netbox-rq
 ```
 

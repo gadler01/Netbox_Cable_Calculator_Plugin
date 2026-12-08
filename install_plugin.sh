@@ -7,7 +7,7 @@
 #   sudo ./install_plugin.sh [path-to-netbox-venv] [netbox-service-user]
 #
 # Defaults: /opt/netbox/venv and netbox. Clone first, e.g.:
-#   sudo git clone -b v1.1.1 https://github.com/gadler01/Netbox_Cable_Calculator_Plugin.git /opt/netbox/netbox_cable_calc_repo
+#   sudo git clone -b v1.1.2 https://github.com/gadler01/Netbox_Cable_Calculator_Plugin.git /opt/netbox/netbox_cable_calc_repo
 #   sudo /opt/netbox/netbox_cable_calc_repo/install_plugin.sh
 set -euo pipefail
 
@@ -74,8 +74,8 @@ Next steps (see README.md for every setting):
 
    The role lists use NetBox role slugs; match them to your device roles.
 
-2. Copy the static files (the page loads blank without this):
-   cd /opt/netbox/netbox && sudo -u $NB_USER $VENV/bin/python manage.py collectstatic --no-input
+2. Copy the static files as root (the page loads blank without this):
+   cd /opt/netbox/netbox && sudo $VENV/bin/python manage.py collectstatic --no-input
 
 3. Keep the plugin through NetBox upgrades: add this line to
    /opt/netbox/local_requirements.txt
